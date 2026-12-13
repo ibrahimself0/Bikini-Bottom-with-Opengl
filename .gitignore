@@ -1,0 +1,22 @@
+# Build output
+build/
+out/
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.sln
+*.vcxproj.user
+*.VC.db
+*.VC.opendb
+*.suo
+*.user
+
+# CMake user files
+CMakeUserPresets.json
+
+# Misc
+*.log
+.DS_Store
+Thumbs.db

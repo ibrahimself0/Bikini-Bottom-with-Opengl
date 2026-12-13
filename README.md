@@ -1,0 +1,528 @@
+# OpenGL Helper Classes (`oph`)
+
+Small, reusable OpenGL 3.3 helper library extracted from the 3D hand-fan project.
+It wraps the boilerplate (buffers, vertex layouts, shaders, camera, input) in RAII
+classes so every new project starts with a clean main loop instead of copy-pasted
+`glGen*` calls.
+
+```cpp
+#include <oph/Camera.h>
+#include <oph/Controls.h>
+#include <oph/Mesh.h>
+#include <oph/Shader.h>
+```
+
+---
+
+## What's inside
+
+| Class | File | Replaces | Purpose |
+| --- | --- | --- | --- |
+| `oph::Vertex` | `Vertex.h` | project `Vertex` | Standard interleaved vertex (pos / normal / uv / color) |
+| `oph::VBO` | `VBO.h` | project `VBO` | Vertex buffer (RAII, move-only, bounds-checked update) |
+| `oph::EBO` | `EBO.h` | project `EBO` | Index buffer (RAII, move-only) |
+| `oph::VAO` | `VAO.h` | project `VAO` | Attribute layout + EBO binding |
+| `oph::Mesh` | `Mesh.h` | project `Mesh` | VAO+VBO+EBO bundle with `Draw()` and dynamic updates |
+| `oph::Shader` | `Shader.h` | project `shaderClass` | Compiles/links GLSL, cached uniform setters, throws on errors |
+| `oph::Camera` | `Camera.h` | project `Camera` | Orbit camera (yaw/pitch/distance) with configurable projection |
+| `oph::SmoothValue` | `SmoothValue.h` | project `FanController` | Generic exponential smoothing (target/current value) |
+| `oph::Controls` | `Controls.h` | project `Controls` | GLFW mouse/keyboard gluing for the camera |
+
+Design rules:
+
+* **RAII** — destructors delete the GL objects; explicit `Delete()` is optional.
+* **Move-only** — copying a `VBO`/`Mesh`/`Shader` would duplicate handles; moves transfer ownership.
+* **Fail loudly** — shader/file errors and invalid buffer writes throw exceptions with a useful message.
+* **Namespaced** — everything is in `oph`, so it cannot collide with your classes.
+* **No hidden state** — `Controls` does not touch `glfwSetWindowUserPointer`, and the renderer never changes
+  global GL state except the objects it owns.
+
+---
+
+## Requirements
+
+* Windows x64 + MSVC (built and tested with Visual Studio 18 / toolset v145).
+* CMake 3.20 or newer (optional if you wire the sources into a `.vcxproj` manually).
+* GLFW, GLAD and GLM are **vendored** in `third_party/` for Windows x64.
+* OpenGL 3.3 core context (the example requests it).
+
+The CMake build also has a fallback for non-Windows systems using system GLFW/OpenGL
+(`find_package(glfw3)` + `find_package(OpenGL)`), but the vendored `glfw3.lib` is Windows-only.
+
+---
+
+## Build and run the example
+
+```powershell
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Release
+
+cd build\example\Release
+.\oph_example.exe
+```
+
+Or open `build/opengl_helper_classes.sln` in Visual Studio, select `oph_example`
+as the startup project and press F5. The debugger's working directory is set to
+the executable folder, and the shader files are copied there after each build.
+
+Example controls:
+
+| Input | Action |
+| --- | --- |
+| Left drag | Orbit |
+| Right drag | Pan |
+| Arrow keys | Pan |
+| Scroll | Zoom |
+| Space | Toggle tilt animation (`SmoothValue`) |
+| L | Toggle lighting |
+| R | Reset camera |
+| Esc | Exit |
+
+---
+
+## Use it in another project
+
+### Option A — `add_subdirectory` (recommended)
+
+Put this repository next to (or inside) your project, then:
+
+```cmake
+add_subdirectory(external/opengl-helper-classes)
+
+add_executable(MyGame src/main.cpp)
+target_link_libraries(MyGame PRIVATE oph::oph)   # includes, deps and glad come with it
+```
+
+```cpp
+#include <oph/Camera.h>
+#include <oph/Controls.h>
+#include <oph/Mesh.h>
+#include <oph/Shader.h>
+```
+
+### Option B — FetchContent
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+    oph
+    GIT_REPOSITORY https://github.com/YOUR_NAME/opengl-helper-classes.git
+    GIT_TAG v1.0.0
+)
+FetchContent_MakeAvailable(oph)
+
+target_link_libraries(MyGame PRIVATE oph::oph)
+```
+
+### Option C — Visual Studio project, sources included
+
+1. Add these include directories:
+   * `<repo>\include`
+   * `<repo>\third_party\include`
+2. Add all `src\*.cpp` and `third_party\glad.c` to the project
+   (or link a prebuilt `oph.lib`, see below).
+3. Link `third_party\lib\glfw3.lib` and `opengl32.lib`.
+4. Use **x64**, C++17 or newer.
+5. Define `GLFW_INCLUDE_NONE` (or always include `<glad/glad.h>` before `<GLFW/glfw3.h>`).
+
+If you build the library once with CMake, you can instead link `build\Release\oph.lib`
+(or the Debug build for a Debug project) and skip adding the `.cpp` files.
+`oph.lib` already contains GLAD — do **not** also compile your own `glad.c`, or you
+will get duplicate symbols. If you prefer to provide GLAD yourself, configure with
+`-DOPH_BUNDLE_GLAD=OFF`.
+
+> **GLFW/GLM headers:** linking `oph` also exposes the vendored GLFW/GLM include
+> directories, so you only need to link `oph::oph`.
+
+---
+
+## 60-second tutorial
+
+The complete version is `example/main.cpp`; this is the shape of every program
+using the library:
+
+```cpp
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <oph/Camera.h>
+#include <oph/Controls.h>
+#include <oph/Mesh.h>
+#include <oph/Shader.h>
+
+int main()
+{
+    glfwInit();
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow* window = glfwCreateWindow(1000, 800, "Demo", nullptr, nullptr);
+    glfwMakeContextCurrent(window);
+    gladLoadGL();
+    glEnable(GL_DEPTH_TEST);
+
+    {
+        // GL objects must die while the context is still alive.
+        oph::Shader shader("shaders/basic.vert", "shaders/basic.frag");
+
+        std::vector<oph::Vertex> vertices = { /* ... */ };
+        std::vector<GLuint> indices = { /* ... */ };
+        oph::Mesh mesh(vertices, indices);
+
+        oph::Camera camera;
+        oph::Controls controls(window, camera);
+        controls.SetKeyHandler([&](int key, int action, int)
+        {
+            if (action == GLFW_PRESS && key == GLFW_KEY_R)
+            {
+                camera.Reset();
+            }
+        });
+
+        double previous = glfwGetTime();
+        while (!glfwWindowShouldClose(window))
+        {
+            const double now = glfwGetTime();
+            const float dt = static_cast<float>(now - previous);
+            previous = now;
+
+            controls.Update(dt);
+
+            int width = 0, height = 0;
+            glfwGetFramebufferSize(window, &width, &height);
+            const float aspect = height > 0 ? static_cast<float>(width) / height : 1.0f;
+
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+            shader.Activate();
+            shader.SetMat4("uModel", glm::mat4(1.0f));
+            shader.SetMat4("uView", camera.View());
+            shader.SetMat4("uProjection", camera.Projection(aspect));
+
+            mesh.Draw();
+
+            glfwSwapBuffers(window);
+            glfwPollEvents();
+        }
+    } // shader + mesh destructors run here, context still alive
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+}
+```
+
+**Golden order for a custom mesh** (what `Mesh::SetData` does for you):
+
+```
+vao.Bind()
+vbo.SetData(vertices)
+ebo.SetData(indices)          // while the VAO is bound!
+vao.LinkAttrib(vbo, 0, 3, GL_FLOAT, sizeof(Vertex), offsetof(Vertex, position))
+vao.LinkAttrib(vbo, 1, 3, GL_FLOAT, sizeof(Vertex), offsetof(Vertex, normal))
+vao.LinkAttrib(vbo, 2, 2, GL_FLOAT, sizeof(Vertex), offsetof(Vertex, texCoord))
+vao.LinkAttrib(vbo, 3, 3, GL_FLOAT, sizeof(Vertex), offsetof(Vertex, color))
+vao.Unbind()
+```
+
+---
+
+## Class reference
+
+### `Vertex`
+
+```cpp
+struct Vertex
+{
+    glm::vec3 position;
+    glm::vec3 normal;
+    glm::vec2 texCoord;
+    glm::vec3 color;
+};
+```
+
+Matches these shader inputs:
+
+```glsl
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoord;
+layout (location = 3) in vec3 aColor;
+```
+
+`sizeof(Vertex)` is 44 bytes. Always describe attributes with `sizeof(Vertex)`
+and `offsetof(Vertex, field)`.
+
+### `VBO`
+
+```cpp
+oph::VBO vbo;                                   // generate only
+oph::VBO vbo(data, byteCount);                  // generate + upload (GL_STATIC_DRAW)
+oph::VBO vbo(data, byteCount, GL_DYNAMIC_DRAW); // rewritten often
+
+vbo.SetData(data, byteCount, usage);            // glBufferData: replaces storage
+vbo.Update(data, byteCount);                    // glBufferSubData at offset 0
+vbo.Update(data, byteCount, offsetInBytes);     // partial update
+vbo.Bind();                                     // GL_ARRAY_BUFFER
+oph::VBO::Unbind();
+```
+
+* `Update` throws `std::out_of_range` if the write exceeds the allocation.
+* Usage hints: `GL_STATIC_DRAW` (built once), `GL_DYNAMIC_DRAW` (per-frame),
+  `GL_STREAM_DRAW` (every frame, throw-away).
+
+### `EBO`
+
+```cpp
+oph::EBO ebo(indices.data(), indexCount * sizeof(GLuint));
+ebo.SetData(indices.data(), byteCount, GL_STATIC_DRAW);
+ebo.Bind();       // GL_ELEMENT_ARRAY_BUFFER — only meaningful with a VAO bound
+```
+
+### `VAO`
+
+```cpp
+oph::VAO vao;
+vao.Bind();
+vao.LinkAttrib(vbo, 0, 3, GL_FLOAT, sizeof(oph::Vertex),
+               reinterpret_cast<const void*>(offsetof(oph::Vertex, position)));
+vao.Unbind();
+```
+
+`LinkAttrib` binds the VBO, describes the attribute, enables it and restores the
+global array-buffer binding. The VAO must be bound first.
+
+### `Mesh`
+
+```cpp
+oph::Mesh mesh(vertices, indices);                    // static
+oph::Mesh mesh(vertices, indices, GL_DYNAMIC_DRAW);   // animated
+mesh.UpdateVertices(newVertices);                     // exact same vertex count
+mesh.Draw();                                          // indexed triangles
+```
+
+* `Draw()` is a no-op until valid data has been uploaded.
+* `UpdateVertices` throws if the vertex count changed.
+* `Mesh` is move-only; `std::vector<oph::Mesh>` works, copying does not.
+* Destructor deletes the GL objects; `Delete()` is optional.
+
+### `Shader`
+
+```cpp
+oph::Shader shader("shaders/basic.vert", "shaders/basic.frag");
+shader.Activate();                      // glUseProgram — required before uniforms
+shader.SetMat4("uModel", model);
+shader.SetVec3("uLightPosition", { 3, 4, 5 });
+shader.SetBool("uLighting", true);
+shader.SetInt("uMode", 2);
+shader.SetFloat("uTime", seconds);
+shader.SetMat3("uNormalMatrix", normalMatrix);
+```
+
+* Uniform locations are looked up once and cached.
+* A missing uniform returns `-1`; GL ignores it, so optional uniforms are safe.
+* Compile/link errors and unreadable files throw `std::runtime_error` with the driver log.
+* The vertex and fragment stages are the only two stages supported.
+
+### `Camera`
+
+```cpp
+oph::Camera camera;
+camera.Orbit(dx * 0.007f, -dy * 0.007f);   // left drag
+camera.Pan(-dx * 0.006f, dy * 0.006f);     // right drag
+camera.Zoom(-scroll * 0.35f);              // wheel
+camera.Reset();
+
+glm::mat4 view = camera.View();
+glm::mat4 proj = camera.Projection(width / static_cast<float>(height));
+```
+
+Defaults: yaw `0`, pitch `0.12`, distance `7.2`, target `(0, 0.62, 0)`,
+45° FOV, near `0.1`, far `100`, distance `3.5…14`.
+
+Configuration:
+
+```cpp
+camera.SetTarget({ 0.0f, 1.0f, 0.0f });
+camera.SetDistance(5.0f);
+camera.SetYawPitch(glm::radians(35.0f), glm::radians(20.0f));
+camera.SetFov(60.0f);
+camera.SetClipPlanes(0.05f, 250.0f);
+camera.SetDistanceLimits(1.0f, 40.0f);
+camera.SetPitchLimits(glm::radians(-60.0f), glm::radians(60.0f));
+```
+
+### `SmoothValue` (the generic “Controller”)
+
+```cpp
+oph::SmoothValue value(110.0f, 6.0f);  // initial value, smoothing rate
+value.SetRange(6.0f, 150.0f);          // optional clamp
+value.SetTarget(150.0f);               // e.g. “open”
+
+float v = value.Update(deltaTime);     // call once per frame
+```
+
+`Update` moves `current` toward `target` by `1 - exp(-rate * dt)` of the remaining
+distance, so the animation speed is independent of frame rate. When the gap is
+below `0.01` the value snaps to the target. `rate <= 0` snaps immediately.
+
+This is exactly the fan controller generalized:
+
+```cpp
+// FanController                    // SmoothValue
+openingAngle(110.0f)                // SmoothValue opening(110.0f);
+Open() { target = 150; }            // opening.SetTarget(150.0f);
+Close() { target = 6; }             // opening.SetTarget(6.0f);
+Increase(5) { target += 5; }        // opening.SetTarget(opening.Target() + 5.0f);
+Update(dt)                          // opening.Update(dt);
+OpeningAngle()                      // opening.Value();
+```
+
+### `Controls`
+
+```cpp
+oph::Controls controls(window, camera);
+
+controls.SetKeyHandler([&](int key, int action, int mods)
+{
+    if (action != GLFW_PRESS) return;
+    if (key == GLFW_KEY_SPACE) { /* ... */ }
+});
+
+// once per frame, after polling events:
+controls.Update(deltaTime);
+```
+
+Built in: left-drag orbit, right-drag pan, wheel zoom, arrow-key pan, Esc to close.
+
+Configuration:
+
+```cpp
+controls.SetOrbitSensitivity(0.007f);
+controls.SetPanSensitivity(0.006f);
+controls.SetZoomSensitivity(0.35f);
+controls.SetPanSpeed(2.2f);
+controls.SetCloseOnEscape(false);   // handle Esc yourself
+controls.SetEnabled(false);         // temporarily ignore all input
+```
+
+`Controls` uses an internal window-to-instance registry instead of the GLFW user
+pointer, so your application can still use `glfwSetWindowUserPointer` for its own state.
+
+---
+
+## Cookbook
+
+### Animated mesh
+
+```cpp
+std::vector<oph::Vertex> vertices = /* ... */;
+std::vector<GLuint> indices = /* ... */;
+
+oph::Mesh mesh(vertices, indices, GL_DYNAMIC_DRAW);
+
+// each frame:
+for (auto& vertex : vertices)
+{
+    vertex.position = Animate(vertex.position, time);
+}
+mesh.UpdateVertices(vertices);
+mesh.Draw();
+```
+
+### Several objects, one mesh
+
+```cpp
+for (const auto& transform : transforms)
+{
+    shader.SetMat4("uModel", transform);
+    mesh.Draw();
+}
+```
+
+`Mesh::Draw()` only binds the VAO and issues the draw call; the shader and
+uniforms stay active.
+
+### Per-object uniforms
+
+```cpp
+shader.Activate();
+shader.SetVec3("uTint", { 1.0f, 0.4f, 0.2f });
+shader.SetMat4("uModel", model);
+shader.SetMat4("uView", camera.View());
+shader.SetMat4("uProjection", camera.Projection(aspect));
+mesh.Draw();
+```
+
+### Custom vertex layouts (no `Vertex` struct)
+
+Use `VAO`/`VBO`/`EBO` directly when your data is not `oph::Vertex`:
+
+```cpp
+oph::VAO vao;
+oph::VBO vbo(data, byteCount);
+oph::EBO ebo(indices, indexByteCount);
+
+vao.Bind();
+ebo.Bind();  // captured by the VAO
+vao.LinkAttrib(vbo, 0, 3, GL_FLOAT, stride, offsetOfPosition);
+vao.LinkAttrib(vbo, 1, 3, GL_FLOAT, stride, offsetOfNormal);
+vao.Unbind();
+```
+
+### App-specific input
+
+```cpp
+controls.SetKeyHandler([&](int key, int action, int mods)
+{
+    if (action == GLFW_PRESS && key == GLFW_KEY_L)
+    {
+        lighting = !lighting;
+    }
+});
+```
+
+Arrow keys are polled by `Controls::Update`; the key handler also receives them,
+so ignore them there.
+
+---
+
+## Gotchas
+
+| Symptom | Cause / fix |
+| --- | --- |
+| Black window | Shader file path wrong (`resources/...` / `shaders/...` relative to CWD) or a compile error — the constructor now throws with the exact log |
+| Nothing draws | `Mesh` not valid, or no VAO bound (use `Mesh::Draw`) |
+| Garbage triangles | EBO not bound while the VAO was bound, or wrong attribute offsets |
+| GL errors on exit | GL objects destroyed after `glfwDestroyWindow`/`glfwTerminate`; keep them in an inner scope |
+| Duplicate GLAD symbols | App also compiles `glad.c` while `oph` bundles it; remove one or use `-DOPH_BUNDLE_GLAD=OFF` |
+| GLFW includes `GL/gl.h` and conflicts with glad | Define `GLFW_INCLUDE_NONE` (CMake target does this automatically) |
+| `Mesh::UpdateVertices` throws | New vertex array has a different count than the last `SetData` |
+| Camera does nothing | `Controls` disabled, or input callbacks overwritten by another input library |
+| Link errors on Win32 | The vendored `glfw3.lib` is x64; build for x64 |
+
+---
+
+## Migrating from the 3D hand-fan project
+
+| Old | New |
+| --- | --- |
+| `#include"VAO.h"` | `#include <oph/VAO.h>` |
+| `class Shader` in `shaderClass.h` | `oph::Shader` in `Shader.h` |
+| `Shader::compileErrors` | automatic exceptions in the constructor |
+| `Mesh::Delete()` everywhere | automatic (RAII), `Delete()` still available |
+| `FanShader` + `SetMatrices` | `oph::Shader` + `SetMat4("uModel", ...)` etc. |
+| `FanController` | `oph::SmoothValue` |
+| `Controls(window, camera, fan, lighting)` | `Controls(window, camera)` + `SetKeyHandler` |
+| `Texture` | **not included** — texture loading needs stb_image; copy it from the fan project or add your own |
+| `glad.c` in the app | comes with `oph` by default |
+
+The fan-specific geometry (`Fan`, `FanGeometry`) is intentionally not part of this
+library; it is application code, not reusable plumbing.
+
+---
+
+## License
+
+MIT for the helper classes. See `LICENSE`.
+
+Vendored third-party components keep their own licenses — see `third_party/README.md`.
