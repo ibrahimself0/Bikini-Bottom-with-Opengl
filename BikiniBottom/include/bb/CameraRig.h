@@ -9,7 +9,6 @@
 namespace bb
 {
 class CollisionWorld;
-class PatrolVehicle;
 class Terrain;
 
 enum class CameraMode { FreeRoam = 0, Orbit = 1, DriverSeat = 2 };
@@ -17,7 +16,8 @@ enum class CameraMode { FreeRoam = 0, Orbit = 1, DriverSeat = 2 };
 // Three viewing modes:
 //  * Free Roam   - WASD/QE/Space + mouse look, driven by an underwater PhysicsBody
 //  * Orbit       - oph::Camera + oph::Controls (drag orbit, right-drag pan, scroll zoom)
-//  * Driver's Seat - rides inside the patrol submarine with free head look
+//  * Driver's Seat - first-person vehicle view with head look (used once harbor
+//                    vehicles are installed)
 class CameraRig
 {
 public:
@@ -27,7 +27,7 @@ public:
     CameraMode Mode() const { return mode_; }
     const char* ModeName() const;
 
-    void Update(float dt, const InputManager& input, const PatrolVehicle& vehicle,
+    void Update(float dt, const InputManager& input,
                 const CollisionWorld& world, const Terrain& terrain);
     void Reset();
     void SetFreeRoamPosition(const glm::vec3& position);
@@ -44,8 +44,6 @@ private:
     PhysicsBody body_;
     glm::vec2 look_{ 0.0f, -0.06f };      // yaw, pitch (radians)
     glm::vec2 driverLook_{ 0.0f, 0.0f };
-    glm::vec3 vehicleEyeCache_{ 0.0f };
-    glm::vec3 vehicleForwardCache_{ 0.0f, 0.0f, 1.0f };
     PhysicsSystem physics_;
 };
 } // namespace bb

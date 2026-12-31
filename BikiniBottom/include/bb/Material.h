@@ -32,6 +32,7 @@ inline Material Wood()      { return { { 1.0f, 1.0f, 1.0f }, "wood", 1.0f, 20.0f
 inline Material Metal()     { return { { 1.0f, 1.0f, 1.0f }, "metal", 1.0f, 64.0f, 0.25f, glm::vec3(0.0f), false, true }; }
 inline Material Coral()     { return { { 1.0f, 1.0f, 1.0f }, "coral", 1.0f, 18.0f, 0.0f, glm::vec3(0.0f), false, true }; }
 inline Material Seaweed()   { return { { 1.0f, 1.0f, 1.0f }, "seaweed", 1.0f, 14.0f, 0.0f, glm::vec3(0.0f), true, true }; }
+inline Material Road()      { return { { 1.0f, 1.0f, 1.0f }, "tile", 1.0f, 32.0f, 0.06f, glm::vec3(0.0f), false, true }; }
 inline Material Bubble()    { return { { 0.85f, 0.97f, 1.0f }, "bubble", 0.65f, 80.0f, 0.55f, glm::vec3(0.05f), true, false }; }
 inline Material Flat(const glm::vec3& color, float shininess = 24.0f, float reflectivity = 0.0f)
 {

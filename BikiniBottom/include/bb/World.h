@@ -2,12 +2,11 @@
 
 #include <bb/CollisionWorld.h>
 #include <bb/LightSystem.h>
-#include <bb/MapOverlay.h>
 #include <bb/Renderer.h>
+#include <bb/Roads.h>
 #include <bb/SceneObject.h>
 #include <bb/Terrain.h>
 #include <bb/TextureManager.h>
-#include <bb/Vehicle.h>
 #include <bb/WaterAtmosphere.h>
 
 #include <memory>
@@ -32,15 +31,12 @@ public:
     bool ColliderDebugVisible() const { return colliderDebugVisible_; }
     void ToggleSkybox() { skyboxEnabled_ = !skyboxEnabled_; }
     bool SkyboxEnabled() const { return skyboxEnabled_; }
-    void ToggleMap() { mapOverlay_.Toggle(); }
-    bool MapVisible() const { return mapOverlay_.Visible(); }
     void AddObject(std::unique_ptr<SceneObject> object, bool transparent = false, bool collider = false);
 
     Terrain& GetTerrain() { return terrain_; }
     LightSystem& GetLights() { return lights_; }
     CollisionWorld& GetCollisions() { return collisions_; }
     TextureManager& GetTextures() { return textures_; }
-    PatrolVehicle& GetVehicle() { return vehicle_; }
     ZoneId CurrentZone(const glm::vec3& position) const { return ZoneAt(position); }
 
 private:
@@ -52,9 +48,8 @@ private:
     WaterAtmosphere atmosphere_;
     LightSystem lights_;
     CollisionWorld collisions_;
-    PatrolVehicle vehicle_;
+    Roads roads_;
     Renderer renderer_;
-    MapOverlay mapOverlay_;
 
     std::vector<std::unique_ptr<SceneObject>> opaqueObjects_;
     std::vector<std::unique_ptr<SceneObject>> transparentObjects_;

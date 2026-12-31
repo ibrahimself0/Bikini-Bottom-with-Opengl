@@ -23,7 +23,6 @@ void TextureManager::LoadAll(const std::string& directory)
     }
     // Bubble sprites clamp to the edge so they do not tile across the quad.
     textures_["bubble"] = std::make_unique<Texture>(directory + "/bubble.png", false, true);
-    textures_["map"] = std::make_unique<Texture>(directory + "/map.png", false, false);
     skybox_ = std::make_unique<Texture>(Texture::CubeMap(directory + "/skybox"));
 }
 

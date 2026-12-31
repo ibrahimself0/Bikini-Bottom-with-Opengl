@@ -24,11 +24,10 @@ set(BB_SOURCES
     src/SceneObject.cpp
     src/Renderer.cpp
     src/Physics.cpp
-    src/Vehicle.cpp
     src/CameraRig.cpp
     src/InputManager.cpp
+    src/Roads.cpp
     src/World.cpp
-    src/MapOverlay.cpp
     src/Application.cpp
 )
 
@@ -47,11 +46,10 @@ set(BB_HEADERS
     include/bb/WaterAtmosphere.h
     include/bb/Renderer.h
     include/bb/Physics.h
-    include/bb/Vehicle.h
     include/bb/CameraRig.h
     include/bb/InputManager.h
+    include/bb/Roads.h
     include/bb/World.h
-    include/bb/MapOverlay.h
     include/bb/Application.h
 )
 

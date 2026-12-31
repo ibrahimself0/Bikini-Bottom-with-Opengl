@@ -33,11 +33,11 @@ private:
 } // namespace
 
 World::World()
+    : roads_(terrain_)
 {
     textures_.LoadAll();
     BuildDecorations();
     BuildZoneBeacons();
-    vehicle_.Update(0.0f, terrain_);
 }
 
 void World::AddObject(std::unique_ptr<SceneObject> object, bool transparent, bool collider)
@@ -68,16 +68,15 @@ void World::AddObject(std::unique_ptr<SceneObject> object, bool transparent, boo
 
 void World::BuildDecorations()
 {
-    // Rocky outcrops and boulders placed deterministically outside the flat
-    // zone pads and central corridors.
-    for (int i = 0; i < 48; ++i)
+    // Swaying seaweed clusters scattered across the open seabed, kept clear of
+    // the roads and flat zone pads.
+    for (int i = 0; i < 55; ++i)
     {
-        const float angle = 6.2831853f * math::Hash2(i, 1, 101)
-                          + 0.15f * math::Hash2(i, 2, 103);
-        const float radius = 24.0f + 95.0f * math::Hash2(i, 3, 107);
+        const float angle = 6.2831853f * math::Hash2(i, 11, 211);
+        const float radius = 20.0f + 100.0f * math::Hash2(i, 13, 223);
         const float x = std::cos(angle) * radius;
         const float z = std::sin(angle) * radius;
-        if (terrain_.IsSteep(x, z) || terrain_.TrenchMask(x, z) > 0.35f)
+        if (terrain_.IsSteep(x, z))
         {
             continue;
         }
@@ -95,32 +94,6 @@ void World::BuildDecorations()
             continue;
         }
 
-        const float size = 1.4f + 3.2f * math::Hash2(i, 5, 109);
-        const glm::vec3 center{ x, terrain_.HeightAt(x, z) + size * 0.35f, z };
-        auto rock = std::make_unique<SceneObject>(
-            geometry::MakeRock(center, { size * 1.3f, size * 0.85f, size * 1.15f }, i * 13 + 5,
-                               { 0.90f, 0.94f, 1.0f }),
-            materials::Rock(), glm::vec3(0.0f), "Seabed Boulder " + std::to_string(i));
-        Collider c;
-        c.shape = ColliderShape::Sphere;
-        c.center = center;
-        c.radius = size * 1.1f;
-        c.tag = rock->name;
-        rock->colliderId = collisions_.Add(c);
-        opaqueObjects_.push_back(std::move(rock));
-    }
-
-    // Swaying seaweed clusters near the rocks and plaza rim.
-    for (int i = 0; i < 55; ++i)
-    {
-        const float angle = 6.2831853f * math::Hash2(i, 11, 211);
-        const float radius = 16.0f + 102.0f * math::Hash2(i, 13, 223);
-        const float x = std::cos(angle) * radius;
-        const float z = std::sin(angle) * radius;
-        if (terrain_.IsSteep(x, z))
-        {
-            continue;
-        }
         geometry::MeshData blades;
         const int count = 3 + static_cast<int>(math::Hash2(i, 17, 227) * 4.0f);
         for (int b = 0; b < count; ++b)
@@ -137,19 +110,6 @@ void World::BuildDecorations()
         animatedObjects_.push_back(plant.get());
         opaqueObjects_.push_back(std::move(plant));
     }
-
-    // Low coral ring marking the central plaza where paths to all zones meet.
-    geometry::MeshData ring;
-    for (int i = 0; i < 24; ++i)
-    {
-        const float angle = 6.2831853f * static_cast<float>(i) / 24.0f;
-        const glm::vec3 center{ std::cos(angle) * 11.5f, 0.55f, std::sin(angle) * 11.5f };
-        geometry::AppendRock(ring, center, { 0.75f, 0.65f, 0.75f }, i + 500,
-                             { 1.0f, 0.85f, 0.90f });
-    }
-    auto coralRing = std::make_unique<SceneObject>(std::move(ring), materials::Coral(),
-                                                   glm::vec3(0.0f), "Central Plaza Coral Ring");
-    opaqueObjects_.push_back(std::move(coralRing));
 }
 
 void World::BuildZoneBeacons()
@@ -182,7 +142,6 @@ void World::BuildZoneBeacons()
 void World::Update(float dt)
 {
     atmosphere_.Update(dt, glm::vec3(0.0f, 20.0f, 0.0f));
-    vehicle_.Update(dt, terrain_);
     for (SceneObject* object : animatedObjects_)
     {
         object->Update(dt);
@@ -210,8 +169,8 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         opaque.push_back(object.get());
     }
     opaque.push_back(&terrain_.Object());
-    opaque.push_back(&vehicle_.Hull());
-    opaque.push_back(&vehicle_.Propeller());
+    opaque.push_back(&roads_.Pavement());
+    opaque.push_back(&roads_.Markings());
     renderer_.DrawObjects(opaque, textures_);
 
     // Every transparent object (including zone windows/doors/glass) is sorted and
@@ -223,7 +182,6 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         transparent.push_back(object.get());
     }
     transparent.push_back(&atmosphere_.Bubbles());
-    transparent.push_back(&vehicle_.Dome());
     transparent.push_back(&atmosphere_.LightShafts());
     renderer_.DrawTransparent(transparent, cameraPosition, textures_);
     renderer_.DrawWaterSurface(atmosphere_.Surface(), textures_);
@@ -233,7 +191,6 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         renderer_.DrawDebugMesh(*colliderDebug_, textures_);
     }
     renderer_.EndFrame();
-    mapOverlay_.Render(textures_.Get("map"), cameraPosition, cameraRig.Forward(), aspect, time);
 }
 
 void World::ToggleColliderDebug()

@@ -81,7 +81,7 @@ void Application::PrintHelp() const
               << "  Orbit:   left drag rotate, right drag pan, scroll zoom\n"
               << "  Sectors: F1 Residential | F2 Krusty Krab | F3 Reef Park\n"
               << "           F4 Harbor | F5 Launch Pad\n"
-              << "  Toggles: M sector map | B skybox | L lighting | C caustics\n"
+              << "  Toggles: B skybox | L lighting | C caustics\n"
               << "           P collision wireframe | R reset | H help | Esc exit\n";
 }
 
@@ -105,10 +105,6 @@ void Application::OnAction(int key)
             world_->ToggleColliderDebug();
             std::cout << "[Collision Wireframe] "
                       << (world_->ColliderDebugVisible() ? "ON" : "OFF") << '\n';
-            break;
-        case GLFW_KEY_M:
-            world_->ToggleMap();
-            std::cout << "[Sector Map] " << (world_->MapVisible() ? "ON" : "OFF") << '\n';
             break;
         case GLFW_KEY_B:
             world_->ToggleSkybox();
@@ -163,7 +159,7 @@ int Application::Run()
         glfwPollEvents();
         ApplyPendingMode();
 
-        cameraRig_->Update(dt, *input_, world_->GetVehicle(), world_->GetCollisions(), world_->GetTerrain());
+        cameraRig_->Update(dt, *input_, world_->GetCollisions(), world_->GetTerrain());
         world_->Update(dt);
 
         const ZoneId zone = world_->CurrentZone(cameraRig_->Position());
