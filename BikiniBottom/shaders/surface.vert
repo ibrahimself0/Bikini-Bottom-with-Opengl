@@ -9,19 +9,17 @@ uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProjection;
 
-out vec3 vWorldPosition;
+out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vColor;
 out vec2 vTexCoord;
 
 void main()
 {
-    vec4 worldPosition = uModel * vec4(aPos, 1.0);
-
-    vWorldPosition = worldPosition.xyz;
-    vNormal = normalize(mat3(uModel) * aNormal);
+    vec4 worldPos = uModel * vec4(aPos, 1.0);
+    vWorldPos = worldPos.xyz;
+    vNormal = normalize(transpose(inverse(mat3(uModel))) * aNormal);
     vColor = aColor;
     vTexCoord = aTexCoord;
-
-    gl_Position = uProjection * uView * worldPosition;
+    gl_Position = uProjection * uView * worldPos;
 }

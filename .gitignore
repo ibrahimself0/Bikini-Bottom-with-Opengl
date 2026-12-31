@@ -1,8 +1,12 @@
 # Build output
 build/
+build-*/
 out/
 bin/
 obj/
+
+# Editor / LSP generated files
+.clangd
 
 # Visual Studio
 .vs/

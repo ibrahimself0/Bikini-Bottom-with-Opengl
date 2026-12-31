@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.20)
 
 project(opengl_helper_classes VERSION 1.0.0 LANGUAGES C CXX)
 
-option(OPH_BUILD_EXAMPLE "Build the example program" ON)
 option(OPH_BUNDLE_GLAD "Compile the bundled glad loader into oph" ON)
 
 add_library(oph STATIC
@@ -39,25 +38,27 @@ if(OPH_BUNDLE_GLAD)
     target_sources(oph PRIVATE third_party/glad.c)
 endif()
 
-if(WIN32)
+find_package(glfw3 QUIET)
+find_package(OpenGL REQUIRED)
+
+if(glfw3_FOUND)
+    target_link_libraries(oph PUBLIC glfw OpenGL::GL ${CMAKE_DL_LIBS})
+elseif(MSVC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lib/glfw3.lib")
     target_link_libraries(oph PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lib/glfw3.lib"
         opengl32
-        gdi32
-        user32
-        shell32
+        ${CMAKE_DL_LIBS}
     )
 else()
-    find_package(glfw3 REQUIRED)
-    find_package(OpenGL REQUIRED)
-    target_link_libraries(oph PUBLIC glfw OpenGL::GL ${CMAKE_DL_LIBS})
+    message(FATAL_ERROR "GLFW not found; install glfw3 (e.g. mingw-w64-ucrt-x86_64-glfw in MSYS2 UCRT64)")
+endif()
+
+if(WIN32)
+    target_link_libraries(oph PUBLIC gdi32 user32 shell32)
 endif()
 
 if(MSVC)
     target_compile_options(oph PRIVATE /W4)
 endif()
 
-if(OPH_BUILD_EXAMPLE)
-    add_subdirectory(example)
-    set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY VS_STARTUP_PROJECT oph_example)
-endif()
+
