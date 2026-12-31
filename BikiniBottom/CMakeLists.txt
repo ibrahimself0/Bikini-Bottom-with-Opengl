@@ -27,6 +27,7 @@ set(BB_SOURCES
     src/CameraRig.cpp
     src/InputManager.cpp
     src/Roads.cpp
+    src/ZoneSigns.cpp
     src/World.cpp
     src/Application.cpp
 )
@@ -49,6 +50,7 @@ set(BB_HEADERS
     include/bb/CameraRig.h
     include/bb/InputManager.h
     include/bb/Roads.h
+    include/bb/ZoneSigns.h
     include/bb/World.h
     include/bb/Application.h
 )

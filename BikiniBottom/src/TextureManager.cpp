@@ -13,7 +13,7 @@ void TextureManager::LoadAll(const std::string& directory)
 {
     static const char* kNames[] = {
         "sand", "rock", "trench", "pineapple", "wood", "metal",
-        "tile", "coral", "glass", "caustics", "bubble", "seaweed"
+        "tile", "road", "coral", "glass", "caustics", "bubble", "seaweed"
     };
     for (const char* name : kNames)
     {
@@ -21,8 +21,16 @@ void TextureManager::LoadAll(const std::string& directory)
         const std::string path = directory + "/" + key + ".png";
         textures_[key] = std::make_unique<Texture>(path, true, true);
     }
-    // Bubble sprites clamp to the edge so they do not tile across the quad.
+    // Bubble sprites and zone signs clamp to the edge so they do not tile.
     textures_["bubble"] = std::make_unique<Texture>(directory + "/bubble.png", false, true);
+    static const char* kSigns[] = {
+        "sign_zone1", "sign_pad", "sign_zone2", "sign_zone3", "sign_zone4"
+    };
+    for (const char* name : kSigns)
+    {
+        const std::string key = name;
+        textures_[key] = std::make_unique<Texture>(directory + "/" + key + ".png", false, true);
+    }
     skybox_ = std::make_unique<Texture>(Texture::CubeMap(directory + "/skybox"));
 }
 

@@ -6,12 +6,12 @@
 namespace bb
 {
 // Shared world constants so every zone agrees on scale, depth and layout.
-inline constexpr float kWorldHalfSize = 130.0f;   // world spans [-130, 130] on X and Z
+inline constexpr float kWorldHalfSize = 160.0f;   // world spans [-160, 160] on X and Z
 inline constexpr float kWaterSurfaceY = 56.0f;    // underside of the ocean surface
 inline constexpr float kAbyssY = -18.0f;          // deepest trench floor
 inline constexpr int   kMaxPointLights = 24;
-inline constexpr float kFogStart = 18.0f;
-inline constexpr float kFogEnd = 145.0f;
+inline constexpr float kFogStart = 120.0f;   // wide visibility across the whole map
+inline constexpr float kFogEnd = 520.0f;
 
 enum class ZoneId
 {
@@ -29,19 +29,24 @@ struct ZoneInfo
     const char* name;
     glm::vec2 center;
     float radius;
+    float elevation;     // flat pad height relative to the central plaza (y = 0)
     glm::vec3 accent;
 };
 
-// Zone anchors reserved for the five manual zones; used by terrain flattening,
-// camera fast-travel and (later) context-aware audio.
+// Spatial layout of the five city sectors around the central plaza (0, 0):
+//   Zone 1 Residential        NW, north of the main road
+//   Zone 2 Krusty Krab & Plaza SW, south of the main road
+//   Zone 3 Amusement Park     NE, east of the rocket spur, north of the harbor
+//   Zone 4 Marine Harbor      SE, south of Zone 3, east of Zone 2
+//   Rocket Launch Pad         north-center, at the end of the northern spur
 inline const std::array<ZoneInfo, 5>& Zones()
 {
     static const std::array<ZoneInfo, 5> zones{{
-        { ZoneId::Residential, "Residential Neighborhood", { -55.0f, -45.0f }, 30.0f, { 1.00f, 0.78f, 0.25f } },
-        { ZoneId::KrustyKrab,  "Krusty Krab & Plaza",      {  38.0f, -38.0f }, 28.0f, { 0.95f, 0.30f, 0.24f } },
-        { ZoneId::ReefPark,    "Amusement Park & Reefs",   { -48.0f,  52.0f }, 36.0f, { 1.00f, 0.42f, 0.62f } },
-        { ZoneId::Harbor,      "Marine Harbor",            {  55.0f,  48.0f }, 32.0f, { 0.30f, 0.72f, 0.95f } },
-        { ZoneId::LaunchPad,   "Rocket Launch Pad",        {   0.0f,  96.0f }, 24.0f, { 0.90f, 0.88f, 0.40f } }
+        { ZoneId::Residential, "Residential Neighborhood", { -45.0f,   0.0f }, 74.0f,  0.0f, { 1.00f, 0.78f, 0.25f } },
+        { ZoneId::KrustyKrab,  "Marine Restaurant & Plaza", { -82.0f,  96.0f }, 62.0f,  0.0f, { 0.95f, 0.30f, 0.24f } },
+        { ZoneId::ReefPark,    "Amusement Park & Reefs",   {  85.0f, -62.0f }, 62.0f,  0.0f, { 1.00f, 0.42f, 0.62f } },
+        { ZoneId::Harbor,      "Marine Harbor & Port",     {  80.0f,  95.0f }, 62.0f,  0.0f, { 0.30f, 0.72f, 0.95f } },
+        { ZoneId::LaunchPad,   "Rocket Launch Pad",        {   0.0f,-136.0f }, 28.0f,  0.0f, { 0.90f, 0.88f, 0.40f } }
     }};
     return zones;
 }

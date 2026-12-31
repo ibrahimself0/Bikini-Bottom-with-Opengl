@@ -8,6 +8,7 @@
 #include <bb/Terrain.h>
 #include <bb/TextureManager.h>
 #include <bb/WaterAtmosphere.h>
+#include <bb/ZoneSigns.h>
 
 #include <memory>
 #include <vector>
@@ -40,20 +41,17 @@ public:
     ZoneId CurrentZone(const glm::vec3& position) const { return ZoneAt(position); }
 
 private:
-    void BuildDecorations();
-    void BuildZoneBeacons();
-
     TextureManager textures_;
     Terrain terrain_;
     WaterAtmosphere atmosphere_;
     LightSystem lights_;
     CollisionWorld collisions_;
     Roads roads_;
+    ZoneSigns signs_;
     Renderer renderer_;
 
     std::vector<std::unique_ptr<SceneObject>> opaqueObjects_;
     std::vector<std::unique_ptr<SceneObject>> transparentObjects_;
-    std::vector<SceneObject*> animatedObjects_;
     std::unique_ptr<SceneObject> colliderDebug_;
     bool colliderDebugVisible_ = false;
     bool skyboxEnabled_ = true;

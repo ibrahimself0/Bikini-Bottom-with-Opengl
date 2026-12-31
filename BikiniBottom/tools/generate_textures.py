@@ -115,6 +115,17 @@ def make_tile(x: float, y: float) -> tuple[int, int, int, int]:
     return rgb(base[0] * shade, base[1] * shade, base[2] * shade)
 
 
+def make_road(x: float, y: float) -> tuple[int, int, int, int]:
+    # Matte cool blue-gray / slate asphalt with very soft painterly shading.
+    # All frequencies are integer-periodic so the tile is seamless, and the
+    # amplitude stays low (no gravel, cracks or heavy grain).
+    broad = fbm(x, y, 2, 3, 211)
+    wash = 0.5 + 0.5 * math.sin(2.0 * math.pi * (x + y))
+    soft = fbm(x, y, 4, 2, 223)
+    shade = 0.975 + 0.055 * (broad - 0.5) + 0.020 * (wash - 0.5) + 0.018 * (soft - 0.5)
+    return rgb(0.46 * shade, 0.53 * shade, 0.59 * shade)
+
+
 def make_coral(x: float, y: float) -> tuple[int, int, int, int]:
     n = fbm(x, y, 8, 4, 137)
     spot = 0.20 if hash2(int(x * SIZE / 4), int(y * SIZE / 4), 5) > 0.88 else 0.0
@@ -164,6 +175,7 @@ GENERATORS = {
     "wood": make_wood,
     "metal": make_metal,
     "tile": make_tile,
+    "road": make_road,
     "coral": make_coral,
     "glass": make_glass,
     "caustics": make_caustics,

@@ -7,11 +7,14 @@ namespace bb
 {
 LightSystem::LightSystem()
 {
-    // A few ambient accents in the central plaza so lighting is visible before
-    // the individual zones add their own lamps.
-    AddPointLight({ { 0.0f, 6.0f, 0.0f }, { 1.0f, 0.84f, 0.45f }, 28.0f, 1.10f, true });
-    AddPointLight({ { -55.0f, 8.0f, -45.0f }, { 1.0f, 0.72f, 0.32f }, 34.0f, 0.95f, true });
-    AddPointLight({ { 38.0f, 8.0f, -38.0f }, { 1.0f, 0.55f, 0.35f }, 34.0f, 1.00f, true });
+    // Soft ambient accents near the plaza and the new sector anchors so the
+    // slate-gray roads read clearly before the individual zones add lamps.
+    AddPointLight({ { 0.0f, 8.0f, 0.0f }, { 1.0f, 0.90f, 0.70f }, 34.0f, 1.10f, true });
+    AddPointLight({ { -45.0f, 10.0f, -8.0f }, { 1.0f, 0.78f, 0.42f }, 42.0f, 0.95f, true });
+    AddPointLight({ { -82.0f, 9.0f, 96.0f }, { 1.0f, 0.68f, 0.45f }, 42.0f, 0.95f, true });
+    AddPointLight({ { 85.0f, 9.0f, -62.0f }, { 1.0f, 0.72f, 0.62f }, 42.0f, 1.00f, true });
+    AddPointLight({ { 78.0f, 9.0f, 78.0f }, { 0.72f, 0.90f, 1.00f }, 42.0f, 1.00f, true });
+    AddPointLight({ { 0.0f, 10.0f, -136.0f }, { 1.0f, 0.94f, 0.68f }, 36.0f, 1.00f, true });
 }
 
 void LightSystem::SetSun(const glm::vec3& directionTowardSun, const glm::vec3& color, float intensity)

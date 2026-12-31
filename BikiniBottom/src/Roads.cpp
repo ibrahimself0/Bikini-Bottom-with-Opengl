@@ -1,5 +1,4 @@
 #include <bb/Roads.h>
-#include <bb/Config.h>
 #include <bb/Geometry.h>
 #include <bb/Material.h>
 #include <bb/MathUtils.h>
@@ -7,97 +6,73 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string>
 #include <vector>
 
 namespace bb
 {
 namespace
 {
-constexpr float kPavementLift = 0.16f;
-constexpr float kCurbLift = 0.24f;
-constexpr float kStripeLift = 0.22f;
-constexpr float kRoundaboutRadius = 11.0f;
-constexpr float kRingInner = 11.0f;
-constexpr float kRingOuter = 17.5f;
-constexpr float kAvenueWidth = 7.0f;
-constexpr float kBoundaryWidth = 5.0f;
-constexpr float kCurbWidth = 0.55f;
+// Fixed heights for the flat map: every road piece shares a level so overlapping
+// corridors merge seamlessly instead of z-fighting or showing stair-step seams.
+constexpr float kPavementY = 0.050f;
+constexpr float kBorderY   = 0.065f;
+constexpr float kMarkingY  = 0.085f;
+constexpr float kSandY     = 0.110f;
 
-using geometry::MeshData;
+constexpr float kDarkWidth   = 0.20f; // dark outline against the asphalt
+constexpr float kCurbWidth   = 0.58f; // narrow light-gray curb strip
+constexpr float kOuterWidth  = 0.12f; // thin dark line against the seabed
+constexpr float kBorderOuter = 0.78f; // total border width beyond the asphalt
+constexpr float kUvTile      = 8.0f;  // matches the seabed texture scale
+constexpr float kStep        = 2.0f;
 
-float GroundY(const Terrain& terrain, const glm::vec2& p, float lift)
+// Main Road runs diagonally SW -> NE through the central plaza. Its NW normal
+// points toward Zone 1 (the "north side" where the five houses line up).
+const glm::vec2 kMainDir = glm::normalize(glm::vec2(125.0f, -97.2f));
+
+const glm::vec3 kAsphalt{ 1.0f, 1.0f, 1.0f };
+const glm::vec3 kSandColor{ 1.00f, 0.94f, 0.76f }; // matches Terrain vertex color
+const glm::vec3 kDark{ 0.10f, 0.14f, 0.18f };
+const glm::vec3 kOuterDark{ 0.14f, 0.19f, 0.23f };
+const glm::vec3 kCurb{ 0.76f, 0.80f, 0.83f };
+const glm::vec3 kWhite{ 0.97f, 0.98f, 1.00f };
+
+struct RoadStyle
 {
-    return terrain.HeightAt(p.x, p.y) + lift;
+    bool dashed = false;
+    bool borders = true;
+    bool sand = true;
+};
+
+struct Corridor
+{
+    std::vector<glm::vec2> path;
+    float halfWidth = 0.0f;
+    RoadStyle style;
+    int id = 0;
+};
+
+struct Apron
+{
+    glm::vec2 center{ 0.0f };
+    float radius = 0.0f;
+    bool borders = true;
+    bool sand = true;
+};
+
+glm::vec2 NorthNormal()
+{
+    return { kMainDir.y, -kMainDir.x };
 }
 
-// Adds a terrain-conforming strip along `path` (XZ coordinates).
-void AppendRibbon(MeshData& mesh, const std::vector<glm::vec2>& path, float width,
-                  float lift, const Terrain& terrain, const glm::vec3& color, float tile = 3.0f)
+glm::vec2 PointOnMain(float s)
 {
-    if (path.size() < 2)
-    {
-        return;
-    }
-    const float half = width * 0.5f;
-    const glm::vec2 uv{ 1.0f / tile, 1.0f / tile };
-
-    for (std::size_t i = 0; i + 1 < path.size(); ++i)
-    {
-        const glm::vec2 p0 = path[i];
-        const glm::vec2 p1 = path[i + 1];
-        const glm::vec2 delta = p1 - p0;
-        const float len = glm::length(delta);
-        if (len < 0.0001f)
-        {
-            continue;
-        }
-        const glm::vec2 dir = delta / len;
-        const glm::vec2 right{ -dir.y, dir.x };
-        const glm::vec2 left0 = p0 - right * half;
-        const glm::vec2 right0 = p0 + right * half;
-        const glm::vec2 left1 = p1 - right * half;
-        const glm::vec2 right1 = p1 + right * half;
-        const glm::vec3 normal = terrain.NormalAt(p0.x + dir.x * len * 0.5f,
-                                                  p0.y + dir.y * len * 0.5f);
-        geometry::AppendFace(mesh,
-                             { left0.x, GroundY(terrain, left0, lift), left0.y },
-                             { right0.x, GroundY(terrain, right0, lift), right0.y },
-                             { right1.x, GroundY(terrain, right1, lift), right1.y },
-                             { left1.x, GroundY(terrain, left1, lift), left1.y },
-                             normal, color, uv);
-    }
+    return kMainDir * s;
 }
 
-// Adds a terrain-conforming annular strip (innerR == 0 makes a full disc).
-void AppendRing(MeshData& mesh, const Terrain& terrain, float innerR, float outerR,
-                int segments, float lift, const glm::vec3& color, float tile = 3.0f)
+std::vector<glm::vec2> LinePath(glm::vec2 from, glm::vec2 to, float step = kStep)
 {
-    const glm::vec2 uv{ 1.0f / tile, 1.0f / tile };
-    for (int i = 0; i < segments; ++i)
-    {
-        const float a0 = 6.28318530718f * static_cast<float>(i) / static_cast<float>(segments);
-        const float a1 = 6.28318530718f * static_cast<float>(i + 1) / static_cast<float>(segments);
-        const glm::vec2 d0{ std::cos(a0), std::sin(a0) };
-        const glm::vec2 d1{ std::cos(a1), std::sin(a1) };
-        const glm::vec2 in0 = d0 * innerR;
-        const glm::vec2 in1 = d1 * innerR;
-        const glm::vec2 out0 = d0 * outerR;
-        const glm::vec2 out1 = d1 * outerR;
-        const glm::vec2 mid = (d0 + d1) * (0.5f * (innerR + outerR));
-        geometry::AppendFace(mesh,
-                             { in0.x, GroundY(terrain, in0, lift), in0.y },
-                             { in1.x, GroundY(terrain, in1, lift), in1.y },
-                             { out1.x, GroundY(terrain, out1, lift), out1.y },
-                             { out0.x, GroundY(terrain, out0, lift), out0.y },
-                             terrain.NormalAt(mid.x, mid.y), color, uv);
-    }
-}
-
-std::vector<glm::vec2> LinePath(glm::vec2 from, glm::vec2 to, float step = 2.0f)
-{
-    const float length = glm::length(to - from);
-    const int count = std::max(1, static_cast<int>(std::ceil(length / step)));
+    const int count = std::max(1, static_cast<int>(std::ceil(glm::length(to - from) / step)));
     std::vector<glm::vec2> path;
     path.reserve(static_cast<std::size_t>(count) + 1);
     for (int i = 0; i <= count; ++i)
@@ -107,122 +82,574 @@ std::vector<glm::vec2> LinePath(glm::vec2 from, glm::vec2 to, float step = 2.0f)
     return path;
 }
 
-// Dashed centerline plus raised side curbs along one road.
-void AppendRoadDetails(MeshData& markings, const Terrain& terrain,
-                       const std::vector<glm::vec2>& path, float width,
-                       const glm::vec3& accent)
+std::vector<glm::vec2> CurvePath(const std::vector<glm::vec2>& waypoints, float step = kStep)
 {
-    const float curbOffset = width * 0.5f + kCurbWidth * 0.5f;
-    std::vector<glm::vec2> leftCurb;
-    std::vector<glm::vec2> rightCurb;
-    leftCurb.reserve(path.size());
-    rightCurb.reserve(path.size());
-
-    float traveled = 0.0f;
-    for (std::size_t i = 0; i < path.size(); ++i)
+    std::vector<glm::vec2> path;
+    for (std::size_t i = 0; i + 1 < waypoints.size(); ++i)
     {
-        const glm::vec2 prev = path[i > 0 ? i - 1 : 0];
-        const glm::vec2 next = path[i + 1 < path.size() ? i + 1 : path.size() - 1];
-        const glm::vec2 delta = next - prev;
-        const float len = glm::length(delta);
-        const glm::vec2 dir = len > 0.0001f ? delta / len : glm::vec2(0.0f, 1.0f);
-        const glm::vec2 right{ -dir.y, dir.x };
-        leftCurb.push_back(path[i] - right * curbOffset);
-        rightCurb.push_back(path[i] + right * curbOffset);
-
+        const std::vector<glm::vec2> segment = LinePath(waypoints[i], waypoints[i + 1], step);
         if (i > 0)
         {
-            traveled += glm::length(path[i] - path[i - 1]);
+            path.insert(path.end(), segment.begin() + 1, segment.end());
         }
-        // 2.4-unit dash every 6.5 units.
-        if (i + 1 < path.size() && std::fmod(traveled, 6.5f) < 2.4f)
+        else
         {
-            AppendRibbon(markings, { path[i], path[i + 1] }, 0.32f, kStripeLift,
-                         terrain, { 0.92f, 0.97f, 1.00f }, 4.0f);
+            path.insert(path.end(), segment.begin(), segment.end());
         }
     }
-    AppendRibbon(markings, leftCurb, kCurbWidth, kCurbLift, terrain, accent, 2.0f);
-    AppendRibbon(markings, rightCurb, kCurbWidth, kCurbLift, terrain, accent, 2.0f);
+    return path;
 }
 
-// Angle of each sector center, sorted around the compass.
-std::vector<float> SortedZoneAngles()
+// Distance from a 2D point to a polyline (used to find where roads merge).
+float DistanceToPath(const glm::vec2& p, const std::vector<glm::vec2>& path)
 {
-    std::vector<float> angles;
-    angles.reserve(Zones().size());
-    for (const ZoneInfo& zone : Zones())
+    float best = 1.0e9f;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i)
     {
-        angles.push_back(std::atan2(zone.center.y, zone.center.x));
+        const glm::vec2 a = path[i];
+        const glm::vec2 ab = path[i + 1] - a;
+        const float lenSq = glm::dot(ab, ab);
+        const float t = lenSq > 1.0e-6f
+            ? math::Clamp(glm::dot(p - a, ab) / lenSq, 0.0f, 1.0f)
+            : 0.0f;
+        best = std::min(best, glm::length(p - (a + ab * t)));
     }
-    std::sort(angles.begin(), angles.end());
-    return angles;
+    return best;
+}
+
+// Flat quad with guaranteed +Y winding and continuous world-space UVs.
+// uvTile <= 0 leaves UVs at zero for untextured marking/curb materials.
+void AppendGroundQuad(geometry::MeshData& mesh,
+                      glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d,
+                      float y, const glm::vec3& color, float uvTile = 0.0f)
+{
+    const float crossY = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    if (crossY < 0.0f)
+    {
+        std::swap(b, d);
+    }
+    const float inv = uvTile > 0.0f ? 1.0f / uvTile : 0.0f;
+    const auto base = static_cast<GLuint>(mesh.vertices.size());
+    const glm::vec3 n{ 0.0f, 1.0f, 0.0f };
+    mesh.vertices.push_back(oph::Vertex{ { a.x, y, a.y }, n, { a.x * inv, a.y * inv }, color });
+    mesh.vertices.push_back(oph::Vertex{ { b.x, y, b.y }, n, { b.x * inv, b.y * inv }, color });
+    mesh.vertices.push_back(oph::Vertex{ { c.x, y, c.y }, n, { c.x * inv, c.y * inv }, color });
+    mesh.vertices.push_back(oph::Vertex{ { d.x, y, d.y }, n, { d.x * inv, d.y * inv }, color });
+    mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+}
+
+void AppendGroundDisc(geometry::MeshData& mesh, const glm::vec2& center,
+                      float radius, int segments, float y,
+                      const glm::vec3& color, float uvTile)
+{
+    const float inv = uvTile > 0.0f ? 1.0f / uvTile : 0.0f;
+    const glm::vec3 n{ 0.0f, 1.0f, 0.0f };
+    for (int i = 0; i < segments; ++i)
+    {
+        const float a0 = 6.28318530718f * static_cast<float>(i) / static_cast<float>(segments);
+        const float a1 = 6.28318530718f * static_cast<float>(i + 1) / static_cast<float>(segments);
+        const glm::vec2 p0 = center + glm::vec2(std::cos(a0), std::sin(a0)) * radius;
+        const glm::vec2 p1 = center + glm::vec2(std::cos(a1), std::sin(a1)) * radius;
+        const auto base = static_cast<GLuint>(mesh.vertices.size());
+        mesh.vertices.push_back(oph::Vertex{ { center.x, y, center.y }, n, { center.x * inv, center.y * inv }, color });
+        mesh.vertices.push_back(oph::Vertex{ { p1.x, y, p1.y }, n, { p1.x * inv, p1.y * inv }, color });
+        mesh.vertices.push_back(oph::Vertex{ { p0.x, y, p0.y }, n, { p0.x * inv, p0.y * inv }, color });
+        mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2 });
+    }
+}
+
+// One border strip along a straight segment, offset laterally from the road axis.
+void AppendBorderStrip(geometry::MeshData& mesh, const glm::vec2& p0, const glm::vec2& p1,
+                       const glm::vec2& right, float offset, float width,
+                       const glm::vec3& color, float y)
+{
+    const float inner = offset - width * 0.5f;
+    const float outer = offset + width * 0.5f;
+    AppendGroundQuad(mesh,
+                     p0 + right * inner, p0 + right * outer,
+                     p1 + right * outer, p1 + right * inner,
+                     y, color);
+}
+
+// Zebra crosswalk: solid white bars parallel to traffic, spaced across the road.
+void AppendCrosswalk(geometry::MeshData& markings, const Terrain& terrain,
+                     const glm::vec2& center, const glm::vec2& dir, float roadWidth)
+{
+    const glm::vec2 forward = glm::normalize(dir);
+    const glm::vec2 right{ -forward.y, forward.x };
+    constexpr float kBarLength = 3.2f;
+    constexpr float kBarWidth  = 0.72f;
+    constexpr float kSpacing   = 1.55f;
+    const int count = std::max(1, static_cast<int>(std::floor((roadWidth - 1.0f) / kSpacing)));
+    const float total = static_cast<float>(count - 1) * kSpacing;
+
+    for (int i = 0; i < count; ++i)
+    {
+        const float across = -total * 0.5f + kSpacing * static_cast<float>(i);
+        const glm::vec2 c = center + right * across;
+        const glm::vec2 a = c - forward * (kBarLength * 0.5f) - right * (kBarWidth * 0.5f);
+        const glm::vec2 b = c + forward * (kBarLength * 0.5f) - right * (kBarWidth * 0.5f);
+        const glm::vec2 d = c - forward * (kBarLength * 0.5f) + right * (kBarWidth * 0.5f);
+        const glm::vec2 e = c + forward * (kBarLength * 0.5f) + right * (kBarWidth * 0.5f);
+        AppendGroundQuad(markings, a, d, e, b,
+                         terrain.HeightAt(c.x, c.y) + kMarkingY, kWhite);
+    }
+}
+
+class RoadNetwork
+{
+public:
+    int AddCorridor(const std::vector<glm::vec2>& path, float width, const RoadStyle& style)
+    {
+        Corridor c;
+        c.path = path;
+        c.halfWidth = width * 0.5f;
+        c.style = style;
+        c.id = static_cast<int>(corridors_.size());
+        corridors_.push_back(std::move(c));
+        return c.id;
+    }
+
+    void AddApron(const glm::vec2& center, float radius, bool borders = true, bool sand = true)
+    {
+        aprons_.push_back({ center, radius, borders, sand });
+    }
+
+    const std::vector<Corridor>& Corridors() const { return corridors_; }
+    const std::vector<Apron>& Aprons() const { return aprons_; }
+
+    // Directions from which a corridor enters a given apron (used to break the
+    // rim of end-cap aprons without erasing the outer curve).
+    std::vector<glm::vec2> Approaches(const glm::vec2& center, float radius) const
+    {
+        std::vector<glm::vec2> dirs;
+        for (const Corridor& c : corridors_)
+        {
+            if (c.path.size() < 2)
+            {
+                continue;
+            }
+            const glm::vec2 ends[] = { c.path.front(), c.path.back() };
+            const glm::vec2 inners[] = { c.path[1], c.path[c.path.size() - 2] };
+            for (int i = 0; i < 2; ++i)
+            {
+                if (glm::length(ends[i] - center) <= radius + 1.0f)
+                {
+                    const glm::vec2 approach = ends[i] - inners[i];
+                    if (glm::length(approach) > 1.0e-4f)
+                    {
+                        dirs.push_back(glm::normalize(approach));
+                    }
+                }
+            }
+        }
+        return dirs;
+    }
+
+    bool InAnyCorridor(const glm::vec2& p, float margin) const
+    {
+        for (const Corridor& c : corridors_)
+        {
+            if (DistanceToPath(p, c.path) < c.halfWidth + margin)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // True when a point falls inside another road or apron, i.e. a junction
+    // where curbs, outlines and centerline dashes must stop cleanly.
+    bool InJunction(const glm::vec2& p, int ignoreCorridor,
+                    float corridorMargin, float apronMargin) const
+    {
+        for (const Corridor& c : corridors_)
+        {
+            if (c.id != ignoreCorridor && DistanceToPath(p, c.path) < c.halfWidth + corridorMargin)
+            {
+                return true;
+            }
+        }
+        for (const Apron& a : aprons_)
+        {
+            if (glm::length(p - a.center) < a.radius + apronMargin)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    std::vector<Corridor> corridors_;
+    std::vector<Apron> aprons_;
+};
+
+void AppendDashes(geometry::MeshData& markings, const Terrain& terrain,
+                  const RoadNetwork& network, const Corridor& corridor)
+{
+    constexpr float kCycle = 7.0f;
+    constexpr float kDash  = 2.8f;
+    constexpr float kWidth = 0.26f;
+
+    float traveled = 0.0f;
+    for (std::size_t i = 0; i + 1 < corridor.path.size(); ++i)
+    {
+        const glm::vec2 a = corridor.path[i];
+        const glm::vec2 b = corridor.path[i + 1];
+        const float len = glm::length(b - a);
+        if (len < 1.0e-4f)
+        {
+            continue;
+        }
+        const float phase = std::fmod(traveled, kCycle);
+        if (phase < kDash)
+        {
+            const float dashLeft = kDash - phase;
+            const float dashLen = std::min(len, dashLeft);
+            const glm::vec2 start = a;
+            const glm::vec2 end = a + (b - a) * (dashLen / len);
+            // Keep centerlines clear of intersections and crosswalks.
+            if (!network.InJunction((start + end) * 0.5f, corridor.id, 1.2f, 1.0f))
+            {
+                const glm::vec2 dir = (b - a) / len;
+                const glm::vec2 right{ -dir.y, dir.x };
+                AppendGroundQuad(markings,
+                                 start - right * (kWidth * 0.5f), start + right * (kWidth * 0.5f),
+                                 end + right * (kWidth * 0.5f), end - right * (kWidth * 0.5f),
+                                 terrain.HeightAt((start.x + end.x) * 0.5f,
+                                                  (start.y + end.y) * 0.5f) + kMarkingY,
+                                 kWhite);
+            }
+        }
+        traveled += len;
+    }
+}
+
+void AppendRoadBorders(geometry::MeshData& markings, const Terrain& terrain,
+                       const RoadNetwork& network, const Corridor& corridor)
+{
+    const float hw = corridor.halfWidth;
+    for (int side = -1; side <= 1; side += 2)
+    {
+        for (std::size_t i = 0; i + 1 < corridor.path.size(); ++i)
+        {
+            const glm::vec2 p0 = corridor.path[i];
+            const glm::vec2 p1 = corridor.path[i + 1];
+            const glm::vec2 delta = p1 - p0;
+            const float len = glm::length(delta);
+            if (len < 1.0e-4f)
+            {
+                continue;
+            }
+            const glm::vec2 dir = delta / len;
+            const glm::vec2 right{ -dir.y, dir.x };
+            const glm::vec2 mid = (p0 + p1) * 0.5f + right * (side * (hw + kBorderOuter * 0.5f));
+            if (network.InJunction(mid, corridor.id, 0.05f, 0.80f))
+            {
+                continue;
+            }
+            const float s = static_cast<float>(side);
+            const float y = terrain.HeightAt(mid.x, mid.y) + kBorderY;
+            AppendBorderStrip(markings, p0, p1, right, s * (hw - 0.02f), kDarkWidth, kDark, y);
+            AppendBorderStrip(markings, p0, p1, right, s * (hw + 0.08f + kCurbWidth * 0.5f),
+                              kCurbWidth, kCurb, y);
+            AppendBorderStrip(markings, p0, p1, right,
+                              s * (hw + 0.08f + kCurbWidth + kOuterWidth * 0.5f),
+                              kOuterWidth, kOuterDark, y);
+        }
+    }
+}
+
+void AppendApronBorders(geometry::MeshData& markings, const Terrain& terrain,
+                        const RoadNetwork& network, const Apron& apron)
+{
+    constexpr int kSegments = 64;
+    const std::vector<glm::vec2> approaches = network.Approaches(apron.center, apron.radius);
+    for (int i = 0; i < kSegments; ++i)
+    {
+        const float a0 = 6.28318530718f * static_cast<float>(i) / static_cast<float>(kSegments);
+        const float a1 = 6.28318530718f * static_cast<float>(i + 1) / static_cast<float>(kSegments);
+        const glm::vec2 d0{ std::cos(a0), std::sin(a0) };
+        const glm::vec2 d1{ std::cos(a1), std::sin(a1) };
+        const glm::vec2 mid = apron.center + (d0 + d1) * (0.5f * (apron.radius + 0.37f));
+        // Break the rim where a connecting road joins the apron.
+        if (network.InAnyCorridor(mid, 0.05f))
+        {
+            continue;
+        }
+        const glm::vec2 radial = glm::normalize(d0 + d1);
+        bool facesApproach = false;
+        for (const glm::vec2& approach : approaches)
+        {
+            if (glm::dot(radial, approach) < -0.45f)
+            {
+                facesApproach = true;
+                break;
+            }
+        }
+        if (facesApproach)
+        {
+            continue;
+        }
+        const float y = terrain.HeightAt(mid.x, mid.y) + kBorderY;
+        AppendGroundQuad(markings,
+                         apron.center + d0 * (apron.radius - 0.12f),
+                         apron.center + d1 * (apron.radius - 0.12f),
+                         apron.center + d1 * (apron.radius + 0.08f),
+                         apron.center + d0 * (apron.radius + 0.08f),
+                         y, kDark);
+        AppendGroundQuad(markings,
+                         apron.center + d0 * (apron.radius + 0.08f),
+                         apron.center + d1 * (apron.radius + 0.08f),
+                         apron.center + d1 * (apron.radius + 0.66f),
+                         apron.center + d0 * (apron.radius + 0.66f),
+                         y, kCurb);
+        AppendGroundQuad(markings,
+                         apron.center + d0 * (apron.radius + 0.66f),
+                         apron.center + d1 * (apron.radius + 0.66f),
+                         apron.center + d1 * (apron.radius + kBorderOuter),
+                         apron.center + d0 * (apron.radius + kBorderOuter),
+                         y, kOuterDark);
+    }
+}
+
+// Ground-level sand strips lapping slightly over the outer road border. Their
+// texture and UVs match the seabed exactly, so only the small overlap with the
+// border is visible and the surrounding sand blends seamlessly into the floor.
+void AppendRoadSand(geometry::MeshData& sand, const Terrain& terrain,
+                    const RoadNetwork& network, const Corridor& corridor, int seed)
+{
+    const float hw = corridor.halfWidth;
+    for (int side = -1; side <= 1; side += 2)
+    {
+        for (std::size_t i = 0; i + 1 < corridor.path.size(); ++i)
+        {
+            const glm::vec2 p0 = corridor.path[i];
+            const glm::vec2 p1 = corridor.path[i + 1];
+            const glm::vec2 delta = p1 - p0;
+            const float len = glm::length(delta);
+            if (len < 1.0e-4f)
+            {
+                continue;
+            }
+            const glm::vec2 dir = delta / len;
+            const glm::vec2 right{ -dir.y, dir.x };
+            const glm::vec2 mid = (p0 + p1) * 0.5f + right * (side * (hw + kBorderOuter * 0.5f));
+            if (network.InJunction(mid, corridor.id, 0.10f, 0.85f))
+            {
+                continue;
+            }
+            const float s = static_cast<float>(side);
+            const float overlap0 = 0.08f + 0.24f * math::Hash2(static_cast<int>(i), side + 2, seed);
+            const float overlap1 = 0.08f + 0.24f * math::Hash2(static_cast<int>(i + 1), side + 2, seed);
+            const float out0 = 1.4f + 1.8f * math::Hash2(static_cast<int>(i), side + 11, seed);
+            const float out1 = 1.4f + 1.8f * math::Hash2(static_cast<int>(i + 1), side + 11, seed);
+            const float inner0 = s * (hw + kBorderOuter - overlap0);
+            const float inner1 = s * (hw + kBorderOuter - overlap1);
+            const float outer0 = s * (hw + kBorderOuter + out0);
+            const float outer1 = s * (hw + kBorderOuter + out1);
+            AppendGroundQuad(sand,
+                             p0 + right * inner0, p0 + right * outer0,
+                             p1 + right * outer1, p1 + right * inner1,
+                             terrain.HeightAt(mid.x, mid.y) + kSandY, kSandColor, kUvTile);
+        }
+    }
+}
+
+void AppendApronSand(geometry::MeshData& sand, const Terrain& terrain,
+                     const RoadNetwork& network, const Apron& apron, int seed)
+{
+    constexpr int kSegments = 64;
+    for (int i = 0; i < kSegments; ++i)
+    {
+        const float a0 = 6.28318530718f * static_cast<float>(i) / static_cast<float>(kSegments);
+        const float a1 = 6.28318530718f * static_cast<float>(i + 1) / static_cast<float>(kSegments);
+        const glm::vec2 d0{ std::cos(a0), std::sin(a0) };
+        const glm::vec2 d1{ std::cos(a1), std::sin(a1) };
+        const glm::vec2 mid = apron.center + (d0 + d1) * (0.5f * (apron.radius + 0.37f));
+        if (network.InAnyCorridor(mid, 0.10f))
+        {
+            continue;
+        }
+        const float in0 = apron.radius + kBorderOuter - (0.08f + 0.24f * math::Hash2(i, 1, seed));
+        const float in1 = apron.radius + kBorderOuter - (0.08f + 0.24f * math::Hash2(i + 1, 1, seed));
+        const float out0 = apron.radius + kBorderOuter + (1.4f + 1.8f * math::Hash2(i, 2, seed));
+        const float out1 = apron.radius + kBorderOuter + (1.4f + 1.8f * math::Hash2(i + 1, 2, seed));
+        AppendGroundQuad(sand,
+                         apron.center + d0 * in0, apron.center + d0 * out0,
+                         apron.center + d1 * out1, apron.center + d1 * in1,
+                         terrain.HeightAt(mid.x, mid.y) + kSandY, kSandColor, kUvTile);
+    }
 }
 } // namespace
 
 Roads::Roads(const Terrain& terrain)
 {
-    MeshData pavement;
-    MeshData markings;
-    const glm::vec3 asphalt{ 0.42f, 0.52f, 0.60f };
-    const glm::vec3 boundaryAsphalt{ 0.36f, 0.46f, 0.56f };
-    const glm::vec3 ringAccent{ 0.45f, 0.88f, 0.98f };
+    geometry::MeshData pavement;
+    geometry::MeshData markings;
+    geometry::MeshData sand;
+    RoadNetwork network;
 
-    // Central roundabout and the ring boulevard surrounding it.
-    AppendRing(pavement, terrain, 0.0f, kRoundaboutRadius, 48, kPavementLift,
-               asphalt * 1.12f, 3.0f);
-    AppendRing(pavement, terrain, kRingInner, kRingOuter, 72, kPavementLift,
-               asphalt, 3.0f);
-    AppendRing(markings, terrain, kRoundaboutRadius - 0.55f, kRoundaboutRadius,
-               48, kCurbLift, ringAccent, 2.0f);
-    AppendRing(markings, terrain, kRingInner, kRingInner + 0.45f,
-               72, kCurbLift, ringAccent, 2.0f);
-    AppendRing(markings, terrain, kRingOuter - 0.45f, kRingOuter,
-               72, kCurbLift, ringAccent, 2.0f);
-    for (int i = 0; i < 36; ++i)
+    const glm::vec2 north = NorthNormal();
+    const glm::vec2 swJunction = PointOnMain(-120.0f);
+    const glm::vec2 parkJunction = PointOnMain(72.0f);
+    const glm::vec2 harborPlaza{ 78.0f, 78.0f };
+    const glm::vec2 harborJunction{ 105.0f, 122.0f };
+
+    const RoadStyle mainStyle{ true, true, true };
+    const RoadStyle localStyle{ false, true, true };
+    const RoadStyle pierStyle{ false, true, false };
+
+    // 1. Main Road: diagonal SW -> NE through the central plaza, running from
+    //    the Zone 2 side street to the Zone 3 park entrance.
+    network.AddCorridor(LinePath(swJunction, parkJunction), 12.0f, mainStyle);
+
+    // 2. Northern spur: from the central plaza to the Rocket Launch Pad.
+    network.AddCorridor(LinePath({ 0.0f, 0.0f }, { 0.0f, -136.0f }), 9.0f, mainStyle);
+    network.AddApron({ 0.0f, -136.0f }, 16.0f);
+
+    // 3. Southern branch: from the plaza southeast to the Marine Harbor plaza.
+    network.AddCorridor(LinePath({ 0.0f, 0.0f }, harborPlaza), 10.0f, mainStyle);
+    network.AddApron(harborPlaza, 13.0f);
+
+    // 4. Zone 1 Residential: five turnoffs on the north side of the main road,
+    //    ordered west -> east (Rock, Pineapple, Tiki, Conch Shell, Teapot).
+    const float turnoffS[] = { -85.0f, -60.0f, -35.0f, -10.0f, 15.0f };
+    for (float s : turnoffS)
     {
-        const float a0 = 6.28318530718f * static_cast<float>(i) / 36.0f;
-        const float a1 = a0 + 0.065f;
-        const float r = (kRingInner + kRingOuter) * 0.5f;
-        const glm::vec2 p0{ std::cos(a0) * r, std::sin(a0) * r };
-        const glm::vec2 p1{ std::cos(a1) * r, std::sin(a1) * r };
-        AppendRibbon(markings, { p0, p1 }, 0.30f, kStripeLift, terrain,
-                     { 0.92f, 0.97f, 1.00f }, 4.0f);
+        const glm::vec2 mouth = PointOnMain(s);
+        const glm::vec2 end = mouth + north * 26.0f;
+        network.AddCorridor(LinePath(mouth, end), 5.0f, localStyle);
+        network.AddApron(end, 2.5f);
     }
 
-    // Five avenues from the ring boulevard to the zone centers, edged with each
-    // sector's accent color.
-    for (const ZoneInfo& zone : Zones())
+    // 5. Zone 2: side street between the Krusty Krab and the Chum Bucket.
+    network.AddCorridor(LinePath(swJunction, { swJunction.x, 122.0f }), 7.0f, mainStyle);
+
+    // Krusty Krab plaza approach and turnaround.
+    network.AddCorridor(LinePath(PointOnMain(-48.0f), { -52.0f, 68.0f }), 7.0f, localStyle);
+    network.AddApron({ -52.0f, 68.0f }, 12.0f);
+
+    // 6. Southern edge road / boardwalk past the vendor stalls into the harbor,
+    //    and the connector up to the harbor plaza.
+    network.AddCorridor(LinePath({ swJunction.x, 122.0f }, harborJunction), 7.0f, mainStyle);
+    network.AddCorridor(LinePath(harborPlaza, harborJunction), 8.0f, mainStyle);
+    network.AddApron(harborJunction, 9.0f);
+
+    // Pier & dock deck extending SE from the boardwalk into the water, with a
+    // rounded terminal platform so the deck ends cleanly instead of a cut-off.
+    const glm::vec2 pierEnd{ 140.0f, 152.0f };
+    network.AddCorridor(LinePath(harborJunction, pierEnd), 6.5f, pierStyle);
+    network.AddApron(pierEnd, 3.25f, true, false);
+
+    // Spur to the lighthouse outcrop at the far eastern point.
+    network.AddCorridor(LinePath(harborJunction, { 140.0f, 108.0f }), 4.5f, localStyle);
+    network.AddApron({ 140.0f, 108.0f }, 5.5f);
+
+    // 7. Zone 3: park entrance right off the main road, curving east through
+    //    the coral arches toward the rides at the far eastern side.
+    const std::vector<glm::vec2> parkPath = CurvePath({
+        parkJunction, { 72.0f, -52.0f }, { 90.0f, -58.0f },
+        { 110.0f, -54.0f }, { 130.0f, -62.0f }
+    });
+    network.AddCorridor(parkPath, 5.5f, localStyle);
+    network.AddApron({ 130.0f, -62.0f }, 8.0f);
+
+    // Pass 1: one continuous asphalt surface at a single height so all
+    // intersections merge with no seams or z-fighting.
+    for (const Corridor& c : network.Corridors())
     {
-        const glm::vec2 center{ zone.center.x, zone.center.y };
-        const glm::vec2 dir = glm::normalize(center);
-        const glm::vec2 start = dir * (kRingOuter - 0.5f);
-        const glm::vec2 end = center + dir * 4.0f;
-        const std::vector<glm::vec2> path = LinePath(start, end);
-        AppendRibbon(pavement, path, kAvenueWidth, kPavementLift, terrain,
-                     asphalt, 3.0f);
-        AppendRoadDetails(markings, terrain, path, kAvenueWidth, zone.accent);
+        for (std::size_t i = 0; i + 1 < c.path.size(); ++i)
+        {
+            const glm::vec2 p0 = c.path[i];
+            const glm::vec2 p1 = c.path[i + 1];
+            const glm::vec2 delta = p1 - p0;
+            const float len = glm::length(delta);
+            if (len < 1.0e-4f)
+            {
+                continue;
+            }
+            const glm::vec2 right{ -delta.y / len, delta.x / len };
+            AppendGroundQuad(pavement,
+                             p0 - right * c.halfWidth, p0 + right * c.halfWidth,
+                             p1 + right * c.halfWidth, p1 - right * c.halfWidth,
+                             terrain.HeightAt((p0.x + p1.x) * 0.5f,
+                                              (p0.y + p1.y) * 0.5f) + kPavementY,
+                             kAsphalt, kUvTile);
+        }
+    }
+    for (const Apron& a : network.Aprons())
+    {
+        AppendGroundDisc(pavement, a.center, a.radius, 64,
+                         terrain.HeightAt(a.center.x, a.center.y) + kPavementY,
+                         kAsphalt, kUvTile);
     }
 
-    // Five boundary roads along the bisectors between neighbouring sectors,
-    // splitting the surrounding seabed into the five wedge-shaped sectors.
-    const std::vector<float> angles = SortedZoneAngles();
-    for (std::size_t i = 0; i < angles.size(); ++i)
+    // Pass 2: dark outlines, light-gray curb strips and outer dark lines,
+    // trimmed wherever another corridor or apron joins.
+    for (const Corridor& c : network.Corridors())
     {
-        float a0 = angles[i];
-        float a1 = (i + 1 < angles.size()) ? angles[i + 1] : angles[0] + 6.28318530718f;
-        const float bisector = 0.5f * (a0 + a1);
-        const glm::vec2 dir{ std::cos(bisector), std::sin(bisector) };
-        const std::vector<glm::vec2> path = LinePath(dir * (kRingOuter - 0.5f),
-                                                     dir * 112.0f);
-        AppendRibbon(pavement, path, kBoundaryWidth, kPavementLift, terrain,
-                     boundaryAsphalt, 3.0f);
-        AppendRoadDetails(markings, terrain, path, kBoundaryWidth, ringAccent);
+        if (c.style.borders)
+        {
+            AppendRoadBorders(markings, terrain, network, c);
+        }
+    }
+    for (const Apron& a : network.Aprons())
+    {
+        if (a.borders)
+        {
+            AppendApronBorders(markings, terrain, network, a);
+        }
+    }
+
+    // Pass 3: off-white dashed centerlines, also trimmed at intersections.
+    for (const Corridor& c : network.Corridors())
+    {
+        if (c.style.dashed)
+        {
+            AppendDashes(markings, terrain, network, c);
+        }
+    }
+
+    // Pass 4: solid white zebra crosswalks.
+    for (float s : turnoffS)
+    {
+        AppendCrosswalk(markings, terrain, PointOnMain(s), kMainDir, 12.0f);
+    }
+    AppendCrosswalk(markings, terrain, { swJunction.x, 98.0f }, glm::vec2(0.0f, 1.0f), 7.0f);
+    AppendCrosswalk(markings, terrain, { 88.0f, 122.0f }, glm::vec2(1.0f, 0.0f), 7.0f);
+    AppendCrosswalk(markings, terrain, { 62.0f, 62.0f }, glm::vec2(1.0f, 1.0f), 10.0f);
+    AppendCrosswalk(markings, terrain, { 91.5f, 100.0f }, harborJunction - harborPlaza, 8.0f);
+
+    // Pass 5: ground-level sand lapping over the outer edge of the border.
+    int seed = 101;
+    for (const Corridor& c : network.Corridors())
+    {
+        if (c.style.sand)
+        {
+            AppendRoadSand(sand, terrain, network, c, seed);
+            seed += 37;
+        }
+    }
+    for (const Apron& a : network.Aprons())
+    {
+        if (a.sand)
+        {
+            AppendApronSand(sand, terrain, network, a, seed);
+            seed += 37;
+        }
     }
 
     pavement_ = std::make_unique<SceneObject>(std::move(pavement), materials::Road(),
-                                              glm::vec3(0.0f), "Sector Road Pavement");
-    markings_ = std::make_unique<SceneObject>(std::move(markings),
-                                              materials::Flat(glm::vec3(1.0f), 32.0f, 0.04f),
-                                              glm::vec3(0.0f), "Sector Road Markings");
+                                              glm::vec3(0.0f), "City Road Pavement");
+    Material markingMaterial = materials::Flat(glm::vec3(1.0f), 14.0f, 0.0f);
+    markingMaterial.receivesCaustics = false;
+    markings_ = std::make_unique<SceneObject>(std::move(markings), markingMaterial,
+                                              glm::vec3(0.0f), "Road Markings and Curbs");
+    Material sandMaterial = materials::Sand();
+    sandMaterial.receivesCaustics = true;
+    sandEdges_ = std::make_unique<SceneObject>(std::move(sand), sandMaterial,
+                                               glm::vec3(0.0f), "Sand Edge Drifts");
 }
 } // namespace bb

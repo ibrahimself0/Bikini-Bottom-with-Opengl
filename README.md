@@ -35,10 +35,11 @@ Controls: `1/2/3` camera modes, `WASD` + `Space`/`Q` move, `F` pointer lock,
 `F1`–`F5` sector fast travel, `B` cubemap skybox, `L` lighting,
 `C` caustics, `P` collider wireframe, `R` reset, `H` help, `Esc` exit.
 
-Roads dividing the five sectors are generated in `BikiniBottom/src/Roads.cpp`.
-Procedural textures come from `BikiniBottom/tools/generate_textures.py`; the six
-cubemap skybox faces are converted from `skyboxpics/` by
-`BikiniBottom/tools/convert_skybox.ps1`.
+Roads dividing the five sectors are generated in `BikiniBottom/src/Roads.cpp`,
+and the multi-line wooden zone requirement signs in `BikiniBottom/src/ZoneSigns.cpp`.
+Procedural textures come from `BikiniBottom/tools/generate_textures.py`, sign
+textures from `BikiniBottom/tools/generate_signs.py`; the six cubemap skybox
+faces are converted from `skyboxpics/` by `BikiniBottom/tools/convert_skybox.ps1`.
 
 ---
 

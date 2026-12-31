@@ -1,43 +1,12 @@
 #include <bb/World.h>
 #include <bb/CameraRig.h>
-#include <bb/Config.h>
-#include <bb/Geometry.h>
-#include <bb/MathUtils.h>
-
-#include <cmath>
 
 namespace bb
 {
-namespace
-{
-class SwayingPlant : public SceneObject
-{
-public:
-    SwayingPlant(geometry::MeshData data, Material material, glm::vec3 position, float phase)
-        : SceneObject(std::move(data), std::move(material), position, "Seaweed Cluster"),
-          phase_(phase)
-    {
-    }
-
-    void Update(float dt) override
-    {
-        elapsed_ += dt;
-        rotation.z = std::sin(elapsed_ * 1.4f + phase_) * 6.5f;
-        rotation.x = std::cos(elapsed_ * 1.1f + phase_) * 4.0f;
-    }
-
-private:
-    float phase_ = 0.0f;
-    float elapsed_ = 0.0f;
-};
-} // namespace
-
 World::World()
     : roads_(terrain_)
 {
     textures_.LoadAll();
-    BuildDecorations();
-    BuildZoneBeacons();
 }
 
 void World::AddObject(std::unique_ptr<SceneObject> object, bool transparent, bool collider)
@@ -66,86 +35,9 @@ void World::AddObject(std::unique_ptr<SceneObject> object, bool transparent, boo
     }
 }
 
-void World::BuildDecorations()
-{
-    // Swaying seaweed clusters scattered across the open seabed, kept clear of
-    // the roads and flat zone pads.
-    for (int i = 0; i < 55; ++i)
-    {
-        const float angle = 6.2831853f * math::Hash2(i, 11, 211);
-        const float radius = 20.0f + 100.0f * math::Hash2(i, 13, 223);
-        const float x = std::cos(angle) * radius;
-        const float z = std::sin(angle) * radius;
-        if (terrain_.IsSteep(x, z))
-        {
-            continue;
-        }
-        bool blocked = false;
-        for (const ZoneInfo& zone : Zones())
-        {
-            if (glm::length(glm::vec2(x, z) - zone.center) < zone.radius * 0.85f)
-            {
-                blocked = true;
-                break;
-            }
-        }
-        if (blocked)
-        {
-            continue;
-        }
-
-        geometry::MeshData blades;
-        const int count = 3 + static_cast<int>(math::Hash2(i, 17, 227) * 4.0f);
-        for (int b = 0; b < count; ++b)
-        {
-            const float bx = (math::Hash2(i, b + 31, 229) - 0.5f) * 1.6f;
-            const float bz = (math::Hash2(i, b + 61, 233) - 0.5f) * 1.6f;
-            const float h = 2.4f + 3.0f * math::Hash2(i, b + 91, 239);
-            geometry::AppendCylinder(blades, { bx, h * 0.5f, bz }, 0.22f, 0.05f,
-                                     h, 7, { 0.85f, 1.0f, 0.85f }, false, false);
-        }
-        auto plant = std::make_unique<SwayingPlant>(std::move(blades), materials::Seaweed(),
-                                                    glm::vec3(x, terrain_.HeightAt(x, z), z),
-                                                    math::Hash2(i, 19, 241) * 6.2831853f);
-        animatedObjects_.push_back(plant.get());
-        opaqueObjects_.push_back(std::move(plant));
-    }
-}
-
-void World::BuildZoneBeacons()
-{
-    for (const ZoneInfo& zone : Zones())
-    {
-        const float bx = zone.center.x + zone.radius * 0.72f;
-        const float bz = zone.center.y;
-        const float by = terrain_.HeightAt(bx, bz);
-
-        geometry::MeshData post;
-        geometry::AppendCylinder(post, { 0.0f, 3.5f, 0.0f }, 0.24f, 0.20f, 7.0f, 10,
-                                 { 0.85f, 0.88f, 0.92f });
-        geometry::AppendCylinder(post, { 0.0f, 0.25f, 0.0f }, 0.85f, 0.65f, 0.5f, 12,
-                                 { 0.70f, 0.74f, 0.80f });
-        geometry::AppendSphere(post, { 0.0f, 7.4f, 0.0f }, 0.75f, 8, 12, zone.accent);
-        auto beacon = std::make_unique<SceneObject>(
-            std::move(post), materials::Glow(zone.accent, 0.45f),
-            glm::vec3(bx, by, bz), std::string("Beacon: ") + zone.name);
-        Collider c;
-        c.shape = ColliderShape::Sphere;
-        c.center = { bx, by + 3.5f, bz };
-        c.radius = 0.9f;
-        c.tag = beacon->name;
-        beacon->colliderId = collisions_.Add(c);
-        opaqueObjects_.push_back(std::move(beacon));
-    }
-}
-
 void World::Update(float dt)
 {
     atmosphere_.Update(dt, glm::vec3(0.0f, 20.0f, 0.0f));
-    for (SceneObject* object : animatedObjects_)
-    {
-        object->Update(dt);
-    }
 }
 
 void World::Render(const CameraRig& cameraRig, float aspect, float time)
@@ -162,8 +54,10 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         renderer_.DrawBackdrop(atmosphere_.Backdrop(), textures_);
     }
 
+    // Layout scene: flat seabed, road network and multi-line wooden zone signs;
+    // no zone buildings or decorations yet.
     std::vector<const SceneObject*> opaque;
-    opaque.reserve(opaqueObjects_.size() + 3);
+    opaque.reserve(opaqueObjects_.size() + 4);
     for (const auto& object : opaqueObjects_)
     {
         opaque.push_back(object.get());
@@ -171,18 +65,23 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
     opaque.push_back(&terrain_.Object());
     opaque.push_back(&roads_.Pavement());
     opaque.push_back(&roads_.Markings());
+    opaque.push_back(&roads_.SandEdges());
+    for (const auto& board : signs_.Boards())
+    {
+        opaque.push_back(board.get());
+    }
+    opaque.push_back(&signs_.Frames());
     renderer_.DrawObjects(opaque, textures_);
 
     // Every transparent object (including zone windows/doors/glass) is sorted and
     // drawn together so alpha blending order stays correct across the whole scene.
     std::vector<const SceneObject*> transparent;
-    transparent.reserve(transparentObjects_.size() + 3);
+    transparent.reserve(transparentObjects_.size() + 2);
     for (const auto& object : transparentObjects_)
     {
         transparent.push_back(object.get());
     }
     transparent.push_back(&atmosphere_.Bubbles());
-    transparent.push_back(&atmosphere_.LightShafts());
     renderer_.DrawTransparent(transparent, cameraPosition, textures_);
     renderer_.DrawWaterSurface(atmosphere_.Surface(), textures_);
 

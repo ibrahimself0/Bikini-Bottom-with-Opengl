@@ -14,14 +14,14 @@ namespace bb
 CameraRig::CameraRig(oph::Camera& orbitCamera)
     : orbitCamera_(orbitCamera)
 {
-    orbitCamera_.SetClipPlanes(0.2f, 600.0f);
-    orbitCamera_.SetDistanceLimits(2.0f, 90.0f);
+    orbitCamera_.SetClipPlanes(0.2f, 1200.0f);
+    orbitCamera_.SetDistanceLimits(4.0f, 340.0f);
     orbitCamera_.SetPitchLimits(-1.35f, 1.35f);
-    orbitCamera_.SetFov(60.0f);
+    orbitCamera_.SetFov(68.0f);
     orbitCamera_.Reset();
     orbitCamera_.SetTarget({ 0.0f, 2.0f, 0.0f });
-    orbitCamera_.SetDistance(34.0f);
-    orbitCamera_.SetYawPitch(0.55f, 0.32f);
+    orbitCamera_.SetDistance(150.0f);
+    orbitCamera_.SetYawPitch(0.55f, 0.28f);
     Reset();
 }
 
@@ -56,13 +56,13 @@ void CameraRig::SetMode(CameraMode mode, InputManager& input)
 void CameraRig::Reset()
 {
     body_ = PhysicsBody{};
-    body_.position = { 0.0f, 4.0f, 22.0f };
-    look_ = { 0.0f, -0.06f };
+    body_.position = { 0.0f, 24.0f, 60.0f };
+    look_ = { 0.0f, -0.32f };
     driverLook_ = { 0.0f, 0.0f };
     orbitCamera_.Reset();
     orbitCamera_.SetTarget({ 0.0f, 2.0f, 0.0f });
-    orbitCamera_.SetDistance(34.0f);
-    orbitCamera_.SetYawPitch(0.55f, 0.32f);
+    orbitCamera_.SetDistance(150.0f);
+    orbitCamera_.SetYawPitch(0.55f, 0.28f);
 }
 
 void CameraRig::SetFreeRoamPosition(const glm::vec3& position)
@@ -116,7 +116,7 @@ void CameraRig::Update(float dt, const InputManager& input,
     if (input.KeyDown(GLFW_KEY_SPACE) || input.KeyDown(GLFW_KEY_E)) move += glm::vec3(0.0f, 1.0f, 0.0f);
     if (input.KeyDown(GLFW_KEY_Q) || input.KeyDown(GLFW_KEY_LEFT_CONTROL)) move -= glm::vec3(0.0f, 1.0f, 0.0f);
 
-    const float speed = input.KeyDown(GLFW_KEY_LEFT_SHIFT) ? 22.0f : 11.0f;
+    const float speed = input.KeyDown(GLFW_KEY_LEFT_SHIFT) ? 50.0f : 22.0f;
     physics_.Step(body_, move, speed, dt, world, terrain);
 }
 

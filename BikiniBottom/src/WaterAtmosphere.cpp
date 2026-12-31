@@ -20,10 +20,6 @@ WaterAtmosphere::WaterAtmosphere()
     surface_->material.shininess = 128.0f;
     surface_->material.color = { 0.48f, 0.88f, 0.96f };
 
-    shafts_ = std::make_unique<SceneObject>(BuildShafts(), Material{}, glm::vec3(0.0f), "Light Shafts");
-    shafts_->material = { { 0.55f, 0.92f, 1.00f }, "", 0.085f, 16.0f, 0.25f,
-                          { 0.06f, 0.16f, 0.19f }, true, false };
-
     bubbleTemplate_ = BuildBubbleTemplate();
     bubbles_ = std::make_unique<SceneObject>(bubbleTemplate_, materials::Bubble(), glm::vec3(0.0f), "Bubbles");
     bubbleState_.reserve(kBubbleCount);
@@ -51,24 +47,10 @@ geometry::MeshData WaterAtmosphere::BuildBackdrop() const
 
 geometry::MeshData WaterAtmosphere::BuildSurface() const
 {
-    geometry::MeshData mesh = geometry::MakePlane(kWorldHalfSize, 64, { 1.0f, 1.0f, 1.0f }, 12.0f);
+    geometry::MeshData mesh = geometry::MakePlane(kWorldHalfSize * 3.0f, 64, { 1.0f, 1.0f, 1.0f }, 12.0f);
     for (oph::Vertex& vertex : mesh.vertices)
     {
         vertex.position.y = kWaterSurfaceY;
-    }
-    return mesh;
-}
-
-geometry::MeshData WaterAtmosphere::BuildShafts() const
-{
-    geometry::MeshData mesh;
-    for (int i = 0; i < 9; ++i)
-    {
-        const float angle = 6.2831853f * static_cast<float>(i) / 9.0f;
-        const float dist = 18.0f + 55.0f * math::Hash2(i, 5, 61);
-        const glm::vec3 center{ std::cos(angle) * dist, kWaterSurfaceY - 23.0f, std::sin(angle) * dist };
-        geometry::AppendCylinder(mesh, center, 6.5f + 3.0f * math::Hash2(i, 9, 67),
-                                 1.8f, 46.0f, 12, { 1.0f, 1.0f, 1.0f }, false, false);
     }
     return mesh;
 }

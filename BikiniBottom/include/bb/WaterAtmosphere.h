@@ -7,8 +7,8 @@
 
 namespace bb
 {
-// Underwater atmosphere: depth-gradient backdrop, animated ocean surface,
-// descending light shafts and rising bubble particles (dynamic oph::Mesh).
+// Underwater atmosphere: depth-gradient backdrop, animated ocean surface and
+// rising bubble particles (dynamic oph::Mesh).
 class WaterAtmosphere
 {
 public:
@@ -18,7 +18,6 @@ public:
 
     const SceneObject& Backdrop() const { return *backdrop_; }
     const SceneObject& Surface() const { return *surface_; }
-    const SceneObject& LightShafts() const { return *shafts_; }
     const SceneObject& Bubbles() const { return *bubbles_; }
 
 private:
@@ -32,12 +31,10 @@ private:
 
     geometry::MeshData BuildBackdrop() const;
     geometry::MeshData BuildSurface() const;
-    geometry::MeshData BuildShafts() const;
     geometry::MeshData BuildBubbleTemplate();
 
     std::unique_ptr<SceneObject> backdrop_;
     std::unique_ptr<SceneObject> surface_;
-    std::unique_ptr<SceneObject> shafts_;
     std::unique_ptr<SceneObject> bubbles_;
 
     std::vector<Bubble> bubbleState_;
