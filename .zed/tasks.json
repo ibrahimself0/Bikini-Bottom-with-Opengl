@@ -9,8 +9,8 @@
   },
   {
     "label": "Run BikiniBottom",
-    "command": ".\\BikiniBottom\\build-mingw\\BikiniBottom.exe",
-    "cwd": ".",
+    "command": ".\\BikiniBottom.exe",
+    "cwd": "BikiniBottom/build-mingw",
     "depends_on": ["Build BikiniBottom"],
     "env": {
       "PATH": "C:\\msys64\\ucrt64\\bin;C:\\Windows\\system32;C:\\Windows;C:\\Program Files\\CMake\\bin"

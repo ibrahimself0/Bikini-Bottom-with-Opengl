@@ -12,15 +12,18 @@ cmake -S BikiniBottom -B BikiniBottom/build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Re
     -DCMAKE_C_COMPILER="C:/msys64/ucrt64/bin/gcc.exe" `
     -DCMAKE_CXX_COMPILER="C:/msys64/ucrt64/bin/g++.exe"
 cmake --build BikiniBottom/build-mingw
-.\BikiniBottom\build-mingw\BikiniBottom.exe
+cd BikiniBottom\build-mingw
+.\BikiniBottom.exe
 ```
 
-After any source change, just rebuild and run:
+After any source change, just rebuild and run (run from the build folder so
+`shaders/` and `assets/` are found):
 
 ```powershell
 $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 cmake --build BikiniBottom/build-mingw
-.\BikiniBottom\build-mingw\BikiniBottom.exe
+cd BikiniBottom\build-mingw
+.\BikiniBottom.exe
 ```
 
 Zed: `.clangd` points at `BikiniBottom/build-mingw/compile_commands.json`, and
