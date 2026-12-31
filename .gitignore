@@ -6,7 +6,7 @@ bin/
 obj/
 
 # Editor / LSP generated files
-.clangd
+compile_commands.json
 
 # Visual Studio
 .vs/
