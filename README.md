@@ -8,11 +8,25 @@ This repository contains the reusable `oph` OpenGL 3.3 helper library and the
 ```powershell
 $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 cmake -S BikiniBottom -B BikiniBottom/build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release `
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
     -DCMAKE_C_COMPILER="C:/msys64/ucrt64/bin/gcc.exe" `
     -DCMAKE_CXX_COMPILER="C:/msys64/ucrt64/bin/g++.exe"
 cmake --build BikiniBottom/build-mingw
 .\BikiniBottom\build-mingw\BikiniBottom.exe
 ```
+
+After any source change, just rebuild and run:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+cmake --build BikiniBottom/build-mingw
+.\BikiniBottom\build-mingw\BikiniBottom.exe
+```
+
+Zed: `.clangd` points at `BikiniBottom/build-mingw/compile_commands.json`, and
+`.zed/tasks.json` provides **Build BikiniBottom** / **Run BikiniBottom** tasks.
+If clangd reports missing MinGW system headers, make sure Zed's clangd has
+`C:\msys64\ucrt64\bin` on its `PATH` (configured in `lsp.clangd.binary.environment`).
 
 Controls: `1/2/3` camera modes, `WASD` + `Space`/`Q` move, `F` pointer lock,
 `F1`–`F5` sector fast travel, `M` sector map, `B` cubemap skybox, `L` lighting,
