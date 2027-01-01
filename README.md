@@ -260,6 +260,340 @@ cd BikiniBottom\build-mingw
 * Check `clangd --check` / build warnings are clean; `LightSystem::AddPointLight`
   and `TextureManager::Get` throw loudly on invalid keys or light overflow.
 
+### 6. Standalone API appendix (exact signatures)
+
+Everything below is taken from the current headers so a zone can be written
+from this README alone. Zone code lives in `namespace bb` (geometry helpers in
+`bb::geometry`) and uses `glm::vec2`/`glm::vec3` from the vendored GLM.
+
+#### Vertex and geometry helpers (`include/oph/Vertex.h`, `BikiniBottom/include/bb/Geometry.h`)
+
+```cpp
+namespace oph {
+struct Vertex {
+    glm::vec3 position{ 0.0f };
+    glm::vec3 normal{ 0.0f, 0.0f, 1.0f };
+    glm::vec2 texCoord{ 0.0f };
+    glm::vec3 color{ 1.0f };
+};
+}
+
+namespace bb::geometry {
+struct MeshData {
+    std::vector<oph::Vertex> vertices;
+    std::vector<GLuint> indices;
+    std::size_t VertexCount() const;
+    std::size_t IndexCount() const;
+    bool Empty() const;
+};
+
+void AppendFace(MeshData&, const glm::vec3& a, const glm::vec3& b,
+                const glm::vec3& c, const glm::vec3& d,
+                const glm::vec3& normal, const glm::vec3& color,
+                const glm::vec2& uvScale = { 1.0f, 1.0f });
+void AppendBox(MeshData&, const glm::vec3& min, const glm::vec3& max,
+               const glm::vec3& color, float uvTileSize = 2.0f);
+void AppendSphere(MeshData&, const glm::vec3& center, float radius,
+                  int rings, int sectors, const glm::vec3& color);
+void AppendEllipsoid(MeshData&, const glm::vec3& center, const glm::vec3& radii,
+                     int rings, int sectors, const glm::vec3& color);
+void AppendCylinder(MeshData&, const glm::vec3& center, float bottomRadius,
+                    float topRadius, float height, int sectors,
+                    const glm::vec3& color, bool capBottom = true, bool capTop = true);
+void AppendCone(MeshData&, const glm::vec3& center, float radius,
+                float height, int sectors, const glm::vec3& color);
+void AppendTorus(MeshData&, const glm::vec3& center, float majorRadius,
+                 float minorRadius, int majorSegments, int minorSegments,
+                 const glm::vec3& color);
+void AppendRock(MeshData&, const glm::vec3& center, const glm::vec3& radii,
+                int seed, const glm::vec3& color);
+void AppendQuad(MeshData&, const glm::vec3& a, const glm::vec3& b,
+                const glm::vec3& c, const glm::vec3& d,
+                const glm::vec3& normal, const glm::vec3& color,
+                const glm::vec2& uvScale = { 1.0f, 1.0f });
+
+MeshData MakeBox(const glm::vec3& min, const glm::vec3& max, const glm::vec3& color);
+MeshData MakeSphere(const glm::vec3& center, float radius, const glm::vec3& color);
+MeshData MakeCylinder(const glm::vec3& center, float radius, float height, const glm::vec3& color);
+MeshData MakeRock(const glm::vec3& center, const glm::vec3& radii, int seed, const glm::vec3& color);
+MeshData MakePlane(float halfSize, int divisions, const glm::vec3& color, float uvTileSize);
+}
+```
+
+Details that are easy to get wrong:
+
+* `AppendFace`/`AppendQuad` emit triangles `a→b→c`, `a→c→d`. Order the corners
+  counter-clockwise when viewed from the side `normal` points toward, or
+  back-face culling (`glFrontFace(GL_CCW)`) hides the face. `uvScale` is
+  **UV units per world unit** (`width * uvScale.x`), whereas `AppendBox`'s
+  `uvTileSize` is **world units per tile** (it passes `1 / uvTileSize`).
+* `AppendBox` takes two opposite corners `min`/`max`.
+* `AppendCylinder` is centered vertically at `center.y` (a grounded cylinder of
+  height `h` uses `center.y = h / 2`); `AppendCone` is a cylinder with
+  `topRadius = 0`, `capBottom = true`, `capTop = false`.
+* `AppendSphere`, `AppendEllipsoid`, `AppendRock` and `AppendTorus` take a
+  **center**, not a base; lower their centers by their vertical radius so they
+  do not hover above `y = 0`.
+
+#### Materials, objects, colliders, lights, textures
+
+```cpp
+namespace bb {
+struct Material {
+    glm::vec3 color{ 1.0f, 1.0f, 1.0f };
+    std::string texture;             // TextureManager key; "" = untextured
+    float alpha = 1.0f;              // < 1 routes to the transparent pass
+    float shininess = 28.0f;
+    float reflectivity = 0.0f;
+    glm::vec3 emissive{ 0.0f };
+    bool twoSided = false;
+    bool receivesCaustics = true;
+    bool IsTransparent() const;      // alpha < 0.999f
+};
+
+namespace materials {
+Material Sand();    Material Rock();     Material Trench();  Material Glass();
+Material Mirror();  Material Wood();     Material Metal();   Material Coral();
+Material Seaweed(); Material Road();     Material Bubble();
+Material Flat(const glm::vec3& color, float shininess = 24.0f, float reflectivity = 0.0f);
+Material Glow(const glm::vec3& color, float intensity = 1.0f);
+}
+
+class SceneObject {
+public:
+    SceneObject() = default;
+    explicit SceneObject(geometry::MeshData data, Material material = {},
+                         glm::vec3 position = { 0.0f }, std::string name = "SceneObject");
+    virtual ~SceneObject();
+    virtual void Update(float dt);
+    virtual void Interact();
+    void SetMesh(geometry::MeshData data);
+    bool HasMesh() const;
+    glm::mat4 ModelMatrix() const;
+    glm::vec3 Position() const;
+
+    Material material;
+    glm::vec3 position{ 0.0f };
+    glm::vec3 rotation{ 0.0f }; // degrees on X, Y, Z
+    glm::vec3 scale{ 1.0f };
+    bool visible = true;
+    int colliderId = -1;
+    std::string name;
+};
+
+enum class ColliderShape { AABB, Sphere };
+struct Collider {
+    ColliderShape shape = ColliderShape::AABB;
+    glm::vec3 center{ 0.0f };
+    glm::vec3 halfExtents{ 1.0f }; // AABB
+    float radius = 1.0f;           // Sphere
+    bool enabled = true;
+    int objectId = -1;
+    std::string tag;
+    glm::vec3 Min() const;
+    glm::vec3 Max() const;
+    glm::vec3 SupportRadius() const;
+};
+
+class CollisionWorld {
+public:
+    int Add(const Collider& collider);
+    const Collider* Get(int id) const;
+    bool Overlaps(const Collider& probe, std::vector<int>* hits = nullptr) const;
+    std::size_t Count() const;
+};
+
+struct PointLight {
+    glm::vec3 position{ 0.0f };
+    glm::vec3 color{ 1.0f, 0.9f, 0.7f };
+    float range = 24.0f;
+    float intensity = 1.0f;
+    bool enabled = true;
+};
+class LightSystem {
+public:
+    int AddPointLight(const PointLight& light); // throws at kMaxPointLights = 24
+    void SetPointLight(int id, const PointLight& light);
+    void EnablePointLight(int id, bool enabled);
+    void SetSun(const glm::vec3& directionTowardSun, const glm::vec3& color, float intensity);
+    void Toggle();
+};
+
+class Texture {
+public:
+    Texture(const std::string& path, bool repeat = true, bool mipmap = true);
+};
+class TextureManager {
+public:
+    void LoadAll(const std::string& directory = "assets/textures");
+    const Texture& Get(const std::string& name) const; // throws on unknown key
+    bool Has(const std::string& name) const;
+};
+}
+```
+
+#### Exact `World` wiring
+
+`BikiniBottom/include/bb/World.h` declares its members in this order; add a
+zone member next to `zone2_` (constructor initializer order must match):
+
+```cpp
+TextureManager textures_;
+Terrain terrain_;
+WaterAtmosphere atmosphere_;
+LightSystem lights_;
+CollisionWorld collisions_;
+Roads roads_;
+Zone2KrustyKrab zone2_;
+Zone1Residential zone1_;   // <-- add here
+Renderer renderer_;
+std::vector<std::unique_ptr<SceneObject>> opaqueObjects_;
+std::vector<std::unique_ptr<SceneObject>> transparentObjects_;
+std::unique_ptr<SceneObject> colliderDebug_;
+```
+
+`BikiniBottom/src/World.cpp`:
+
+```cpp
+World::World()
+    : roads_(terrain_),
+      zone2_(lights_, collisions_),
+      zone1_(lights_, collisions_)   // <-- same order as the members above
+{
+    textures_.LoadAll();
+}
+
+void World::Update(float dt)
+{
+    atmosphere_.Update(dt, glm::vec3(0.0f, 20.0f, 0.0f));
+    zone1_.Update(dt);   // only if the zone defines Update(float)
+}
+```
+
+In `World::Render`, after `opaque.push_back(&roads_.SandEdges());`:
+
+```cpp
+for (const auto& object : zone1_.Objects()) opaque.push_back(object.get());
+for (const auto& object : zone2_.Objects()) opaque.push_back(object.get());
+```
+
+If a zone has transparent objects (`material.alpha < 1`), split its loop so
+alpha blending sorts correctly:
+
+```cpp
+for (const auto& object : zone1_.Objects())
+{
+    if (object->material.IsTransparent()) transparent.push_back(object.get());
+    else opaque.push_back(object.get());
+}
+```
+
+and update `opaque.reserve(...)` / `transparent.reserve(...)` accordingly. Add
+both `src/ZoneX.cpp` and `include/bb/ZoneX.h` to `BB_SOURCES`/`BB_HEADERS` in
+`BikiniBottom/CMakeLists.txt`, then re-run CMake configure.
+
+#### Complete minimal zone (compiles against these headers)
+
+`BikiniBottom/include/bb/Zone1Residential.h`:
+
+```cpp
+#pragma once
+
+#include <bb/SceneObject.h>
+
+#include <memory>
+#include <vector>
+
+namespace bb
+{
+class CollisionWorld;
+class LightSystem;
+
+class Zone1Residential
+{
+public:
+    Zone1Residential(LightSystem& lights, CollisionWorld& collisions);
+
+    const std::vector<std::unique_ptr<SceneObject>>& Objects() const { return objects_; }
+
+private:
+    std::vector<std::unique_ptr<SceneObject>> objects_;
+};
+} // namespace bb
+```
+
+`BikiniBottom/src/Zone1Residential.cpp` — one grounded rock house past the
+west-most Zone 1 turnoff apron `(-83.06, 31.65)`, 14 units further along the
+north normal so its ~5.8-unit footprint clears the apron and sand drifts:
+
+```cpp
+#include <bb/Zone1Residential.h>
+#include <bb/CollisionWorld.h>
+#include <bb/Geometry.h>
+#include <bb/LightSystem.h>
+#include <bb/Material.h>
+
+namespace bb
+{
+Zone1Residential::Zone1Residential(LightSystem& lights, CollisionWorld& collisions)
+{
+    geometry::MeshData rock;
+    geometry::MeshData wood;
+    geometry::MeshData flat;
+    geometry::MeshData glow;
+
+    // PointOnMain(-85) + north * 40 = (-91.65, 20.60).
+    const glm::vec3 home{ -91.65f, 0.0f, 20.60f };
+    geometry::AppendCylinder(rock, { home.x, 1.0f, home.z }, 5.8f, 5.6f, 2.0f, 12,
+                             { 0.82f, 0.88f, 0.96f });
+    geometry::AppendBox(wood, { home.x - 4.0f, 2.0f, home.z - 3.6f },
+                        { home.x + 4.0f, 6.5f, home.z + 3.6f },
+                        { 1.00f, 0.78f, 0.56f }, 2.0f);
+    geometry::AppendCone(flat, { home.x, 9.5f, home.z }, 5.8f, 7.0f, 12,
+                         { 0.96f, 0.56f, 0.28f });
+    geometry::AppendBox(wood, { home.x - 1.2f, 2.0f, home.z + 3.6f },
+                        { home.x + 1.2f, 5.2f, home.z + 3.9f },
+                        { 0.55f, 0.36f, 0.22f }, 1.0f);
+    geometry::AppendBox(glow, { home.x - 2.8f, 3.4f, home.z + 3.66f },
+                        { home.x - 1.8f, 4.8f, home.z + 3.92f },
+                        glm::vec3(1.0f));
+
+    objects_.push_back(std::make_unique<SceneObject>(
+        std::move(rock), materials::Rock(), glm::vec3(0.0f), "Zone 1 Rock Base"));
+    objects_.push_back(std::make_unique<SceneObject>(
+        std::move(wood), materials::Wood(), glm::vec3(0.0f), "Zone 1 House Walls"));
+    objects_.push_back(std::make_unique<SceneObject>(
+        std::move(flat), materials::Flat({ 1.0f, 1.0f, 1.0f }),
+        glm::vec3(0.0f), "Zone 1 Roof"));
+    objects_.push_back(std::make_unique<SceneObject>(
+        std::move(glow), materials::Glow({ 1.0f, 0.80f, 0.42f }, 0.85f),
+        glm::vec3(0.0f), "Zone 1 Window Glow"));
+
+    lights.AddPointLight({ { home.x, 5.0f, home.z + 5.5f },
+                           { 1.0f, 0.80f, 0.45f }, 26.0f, 1.0f, true });
+
+    Collider c;
+    c.shape = ColliderShape::AABB;
+    c.center = { home.x, 6.5f, home.z };
+    c.halfExtents = { 5.8f, 6.5f, 5.8f };
+    c.radius = glm::max(c.halfExtents.x, c.halfExtents.z);
+    c.tag = "Rock House";
+    collisions.Add(c);
+}
+} // namespace bb
+```
+
+#### Adding a new nameplate texture
+
+`BikiniBottom/tools/generate_nameplates.py` writes 8-bit RGBA PNGs with stored
+(uncompressed) DEFLATE blocks via `stored_deflate`, so the in-engine PNG loader
+works with or without ZLIB. Add an entry to its `NAMEPLATES` dict, e.g.
+`"name_park": ("REEF PARK", (255, 110, 160))`, re-run it to write
+`assets/textures/name_park.png`, then add `"name_park"` to `kNameplates[]` in
+`BikiniBottom/src/TextureManager.cpp` (loaded with `repeat=false`). Map the
+nameplate quad's UVs to `0..1` and use the `BoardMaterial` settings from
+section 4 step 3.
+
 ---
 
 Small, reusable OpenGL 3.3 helper library extracted from the 3D hand-fan project.
