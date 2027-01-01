@@ -4,7 +4,8 @@
 namespace bb
 {
 World::World()
-    : roads_(terrain_)
+    : roads_(terrain_),
+      zone2_(lights_, collisions_)
 {
     textures_.LoadAll();
 }
@@ -54,10 +55,10 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         renderer_.DrawBackdrop(atmosphere_.Backdrop(), textures_);
     }
 
-    // Layout scene: flat seabed, road network and multi-line wooden zone signs;
-    // no zone buildings or decorations yet.
+    // Layout scene: flat seabed, connected road network and Zone 2 (Krusty
+    // Krab, Chum Bucket and vendor stalls).
     std::vector<const SceneObject*> opaque;
-    opaque.reserve(opaqueObjects_.size() + 4);
+    opaque.reserve(opaqueObjects_.size() + zone2_.Objects().size() + 3);
     for (const auto& object : opaqueObjects_)
     {
         opaque.push_back(object.get());
@@ -66,11 +67,10 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
     opaque.push_back(&roads_.Pavement());
     opaque.push_back(&roads_.Markings());
     opaque.push_back(&roads_.SandEdges());
-    for (const auto& board : signs_.Boards())
+    for (const auto& object : zone2_.Objects())
     {
-        opaque.push_back(board.get());
+        opaque.push_back(object.get());
     }
-    opaque.push_back(&signs_.Frames());
     renderer_.DrawObjects(opaque, textures_);
 
     // Every transparent object (including zone windows/doors/glass) is sorted and

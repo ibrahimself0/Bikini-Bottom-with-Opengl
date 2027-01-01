@@ -35,11 +35,15 @@ Controls: `1/2/3` camera modes, `WASD` + `Space`/`Q` move, `F` pointer lock,
 `F1`–`F5` sector fast travel, `B` cubemap skybox, `L` lighting,
 `C` caustics, `P` collider wireframe, `R` reset, `H` help, `Esc` exit.
 
-Roads dividing the five sectors are generated in `BikiniBottom/src/Roads.cpp`,
-and the multi-line wooden zone requirement signs in `BikiniBottom/src/ZoneSigns.cpp`.
-Procedural textures come from `BikiniBottom/tools/generate_textures.py`, sign
-textures from `BikiniBottom/tools/generate_signs.py`; the six cubemap skybox
-faces are converted from `skyboxpics/` by `BikiniBottom/tools/convert_skybox.ps1`.
+Roads dividing the five sectors are generated in `BikiniBottom/src/Roads.cpp`.
+Zone 2 (Krusty Krab, Chum Bucket and vendor stalls) is built in
+`BikiniBottom/src/Zone2KrustyKrab.cpp`; `Zone1Residential`, `Zone3ReefPark`,
+`Zone4Harbor` and `LaunchPad` are comment-only placeholder header/source pairs
+listing what each remaining zone must contain.
+Procedural textures come from `BikiniBottom/tools/generate_textures.py` and the
+restaurant nameplates from `BikiniBottom/tools/generate_nameplates.py`; the six cubemap
+skybox faces are converted from `skyboxpics/` by
+`BikiniBottom/tools/convert_skybox.ps1`.
 
 ---
 

@@ -21,12 +21,12 @@ void TextureManager::LoadAll(const std::string& directory)
         const std::string path = directory + "/" + key + ".png";
         textures_[key] = std::make_unique<Texture>(path, true, true);
     }
-    // Bubble sprites and zone signs clamp to the edge so they do not tile.
+    // Bubble sprites and restaurant nameplates clamp to the edge so they do not tile.
     textures_["bubble"] = std::make_unique<Texture>(directory + "/bubble.png", false, true);
-    static const char* kSigns[] = {
-        "sign_zone1", "sign_pad", "sign_zone2", "sign_zone3", "sign_zone4"
+    static const char* kNameplates[] = {
+        "name_krusty_krab", "name_chum_bucket"
     };
-    for (const char* name : kSigns)
+    for (const char* name : kNameplates)
     {
         const std::string key = name;
         textures_[key] = std::make_unique<Texture>(directory + "/" + key + ".png", false, true);
