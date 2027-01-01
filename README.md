@@ -41,9 +41,224 @@ Zone 2 (Krusty Krab, Chum Bucket and vendor stalls) is built in
 `Zone4Harbor` and `LaunchPad` are comment-only placeholder header/source pairs
 listing what each remaining zone must contain.
 Procedural textures come from `BikiniBottom/tools/generate_textures.py` and the
-restaurant nameplates from `BikiniBottom/tools/generate_nameplates.py`; the six cubemap
+restaurant nameplates from `BikiniBottom/tools/generate_nameplates.py`; the six
+cubemap
 skybox faces are converted from `skyboxpics/` by
 `BikiniBottom/tools/convert_skybox.ps1`.
+
+## Implementing the remaining zones
+
+Everything shared by the map is already built: flat seabed (`Terrain.cpp`), the
+connected road network (`Roads.cpp`), six base point lights plus water/fog
+(`LightSystem.cpp`, `WaterAtmosphere.cpp`, `Config.h`), collision resolution
+(`CollisionWorld.cpp`, `Physics.cpp`), and the renderer (`Renderer.cpp`).
+**Zone 2 (`Zone2KrustyKrab.h/.cpp`) is the complete reference implementation.**
+Zones 1, 3, 4 and the Launch Pad are comment-only placeholder `.h`/`.cpp` pairs
+listing their requirements; fill them in one at a time and register each in
+`World`.
+
+### 1. World coordinates, scale and hard constraints
+
+* `+X` = east, `-X` = west, `+Z` = south, `-Z` = north, `+Y` = up. The world
+  spans `[-160, 160]` on X and Z (`kWorldHalfSize = 160`), with the central
+  plaza at `(0, 0)`.
+* **The seabed is completely flat: `y = 0` everywhere** (`Terrain::HeightAt`
+  returns `0.0f`). Every structure, prop, piling, leg and support must be
+  **grounded at `y = 0`** — no floating or hanging pieces (no overhead light
+  shafts/cones).
+* Water surface underside is at `y = 56` (`kWaterSurfaceY`); fog runs
+  `120 → 520` (`kFogStart`/`kFogEnd`) and camera far clip is `1200`.
+* Fixed road layer heights (do not put flat geometry in this band to avoid
+  z-fighting): pavement `y = 0.050`, borders/curbs `y = 0.065`, dashes &
+  crosswalks `y = 0.085`, sand edge drifts `y = 0.110`. Ground UVs tile every
+  `8.0` world units (`kUvTile`), matching the seabed.
+* Keep structures clear of the asphalt, borders and sand drifts. Effective
+  keep-out around a corridor of width `W` is `W/2 + 4.0` (border outer
+  `W/2 + 0.78`, sand drifts extend up to `3.2` beyond that); around an apron
+  of radius `R`, `R + 4.0`. Zone 2's finished buildings clear pavement + border
+  + sand by `1.7–5.7` units. Verify with the `P` collision wireframe and by
+  orbiting overhead (`2` then left-drag/scroll).
+* Zone anchors from `Config.h` (also used by `F1`–`F5` fast travel and
+  `ZoneAt()`/`ZoneName()`):
+
+| Key | Zone | Center `(x, z)` | Radius | Accent |
+| --- | --- | --- | --- | --- |
+| `F1` | Residential Neighborhood | `(-45, 0)` | 74 | `{1.00, 0.78, 0.25}` |
+| `F2` | Krusty Krab & Plaza (built) | `(-82, 96)` | 62 | `{0.95, 0.30, 0.24}` |
+| `F3` | Amusement Park & Reefs | `(85, -62)` | 62 | `{1.00, 0.42, 0.62}` |
+| `F4` | Marine Harbor & Port | `(80, 95)` | 62 | `{0.30, 0.72, 0.95}` |
+| `F5` | Rocket Launch Pad | `(0, -136)` | 28 | `{0.90, 0.88, 0.40}` |
+
+### 2. Road corridors to build around
+
+From `BikiniBottom/src/Roads.cpp`. `Main Road` direction is
+`kMainDir = normalize(125, -97.2) ≈ (0.7894, -0.6138)` (SW → NE), and its
+"north side" normal is `(-0.6139, -0.7894)`. `PointOnMain(s) = kMainDir * s`;
+crosswalks are at `PointOnMain(s)` for each `s` in the turnoff list, plus
+`(-94.73, 98)`, `(88, 122)`, `(62, 62)` and `(91.5, 100)`.
+
+| Corridor / apron | Path or center | Width / radius |
+| --- | --- | --- |
+| Main Road | `PointOnMain(-120) ≈ (-94.73, 73.66)` → `PointOnMain(72) ≈ (56.84, -44.20)` | 12 |
+| Northern spur + pad apron | `(0, 0)` → `(0, -136)`; apron `(0, -136)` | 9; r=16 |
+| Southern branch + plaza apron | `(0, 0)` → `(78, 78)`; apron `(78, 78)` | 10; r=13 |
+| Zone 1 five turnoffs + aprons | `s = -85, -60, -35, -10, +15`; `mouth = PointOnMain(s)`, `end = mouth + north * 26` | 5; r=2.5 |
+| Zone 2 side street | `(-94.73, 73.66)` → `(-94.73, 122)` | 7 |
+| Krusty Krab approach + apron | `PointOnMain(-48) ≈ (-37.89, 29.46)` → `(-52, 68)`; apron `(-52, 68)` | 7; r=12 |
+| Southern boardwalk road | `(-94.73, 122)` → `(105, 122)` | 7 |
+| Harbor connector + apron | `(78, 78)` → `(105, 122)`; apron `(105, 122)` | 8; r=9 |
+| Pier deck + end cap | `(105, 122)` → `(140, 152)`; apron `(140, 152)` (no sand) | 6.5; r=3.25 |
+| Lighthouse spur + apron | `(105, 122)` → `(140, 108)`; apron `(140, 108)` | 4.5; r=5.5 |
+| Zone 3 park path + apron | `PointOnMain(72) ≈ (56.84, -44.20)` → `(72, -52)` → `(90, -58)` → `(110, -54)` → `(130, -62)`; apron `(130, -62)` | 5.5; r=8 |
+
+Zone 1 turnoff endpoints (`mouth + north * 26`), west → east, for house
+placement: `(-83.06, 31.65)`, `(-63.33, 16.31)`, `(-43.59, 0.96)`,
+`(-23.85, -14.39)`, `(-4.12, -29.73)`.
+
+### 3. What each remaining zone must contain
+
+The original zone requirement text is preserved as comments in the placeholder
+headers/sources; there are no wooden requirement boards in the world.
+
+* **Zone 1 — Residential Neighborhood** (`Zone1Residential.h/.cpp`, NW):
+  five themed houses on the north side of Main Road, at the ends of the five
+  turnoffs ordered west → east: **ROCK, PINEAPPLE, TIKI, CONCH SHELL, TEAPOT**.
+  Doors face the turnoff; houses grounded at `y = 0` and clear of the 5-unit
+  turnoffs, r=2.5 aprons, curbs and sand drifts.
+* **Zone 2 — Krusty Krab & Plaza** (built, `Zone2KrustyKrab.h/.cpp`, SW):
+  the Krusty Krab (lobster-trap barrel roof, ribs, windows, porch, crab emblem,
+  `name_krusty_krab` nameplate) west of the side street, the Chum Bucket
+  (tapered steel bucket, handle arch, glowing portholes, chum vat,
+  `name_chum_bucket` nameplate) across it at `(-62, 96)`, and five striped-awning
+  vendor stalls south of the boardwalk at `z ∈ [133, 143]`, `x = -80, -64, -48,
+  -32, -16`. Copy this file's structure for the other zones.
+* **Zone 3 — Reef Park** (`Zone3ReefPark.h/.cpp`, NE): a themed park entrance
+  sign near the path mouth `(72, -52)` (a diegetic park sign, not a requirement
+  board), coral arches spanning the curved path toward `(130, -62)` with legs
+  planted outside the 5.5-unit path and its borders, plus a Ferris wheel,
+  carousel and slides on the east side around the `(130, -62)` apron. All
+  grounded at `y = 0`; optional animated rides in `Update(dt)`.
+* **Zone 4 — Marine Harbor** (`Zone4Harbor.h/.cpp`, SE): wooden boardwalk and
+  pier decking along `(105, 122)` → `(140, 152)` with pilings planted at `y = 0`,
+  bait shack near the `(78, 78)` harbor plaza, cargo crane by the pier, moored
+  boats and a submarine, and a lighthouse on the eastern outcrop at `(140, 108)`.
+  Keep decks/props clear of road corridors; optional bobbing in `Update(dt)`.
+* **Rocket Launch Pad** (`LaunchPad.h/.cpp`, north center): a tall cartoon rocket
+  standing upright on the `(0, -136)` turnaround apron (r=16), with fins, nose
+  cone and portholes grounded at `y = 0`; a launch tower on the rocket's
+  **LEFT (west, `-X`) as seen facing north (`-Z`) along the spur**, with a
+  grounded truss frame, service platforms and a gantry arm to the rocket; pad
+  floodlights and colliders; optional idle/launch animation in `Update(dt)`.
+
+### 4. Building a zone: API and pattern
+
+1. Replace the placeholder header with a class mirroring `Zone2KrustyKrab.h`:
+
+   ```cpp
+   #pragma once
+   #include <bb/SceneObject.h>
+   #include <memory>
+   #include <vector>
+
+   namespace bb
+   {
+   class CollisionWorld;
+   class LightSystem;
+
+   class Zone1Residential
+   {
+   public:
+       Zone1Residential(LightSystem& lights, CollisionWorld& collisions);
+       const std::vector<std::unique_ptr<SceneObject>>& Objects() const { return objects_; }
+       void Update(float dt); // optional: only if the zone animates
+
+   private:
+       std::vector<std::unique_ptr<SceneObject>> objects_;
+   };
+   } // namespace bb
+   ```
+
+2. In the `.cpp`, accumulate `geometry::MeshData` buckets **grouped by material**
+   using the world-space helpers in `BikiniBottom/include/bb/Geometry.h`:
+   `AppendBox`, `AppendSphere`, `AppendEllipsoid`, `AppendCylinder` (also cones
+   when bottom/top radius differs), `AppendCone`, `AppendTorus`, `AppendRock`,
+   `AppendFace`, `AppendQuad`, or the `Make*` shortcuts. Colors are per-vertex
+   tints multiplied by the material texture, so bold cartoon colors work well
+   on `materials::Wood()` / `Metal()` / `Coral()` and `materials::Flat(color)`.
+   Then turn each non-empty bucket into a `SceneObject` at `glm::vec3(0.0f)`
+   (the vertices already contain world coordinates):
+
+   ```cpp
+   objects_.push_back(std::make_unique<SceneObject>(
+       std::move(wood), materials::Wood(), glm::vec3(0.0f), "Zone 1 Wood"));
+   ```
+
+3. Pick materials from `BikiniBottom/include/bb/Material.h`:
+   `Sand()`, `Rock()`, `Trench()`, `Glass()`, `Mirror()`, `Wood()`, `Metal()`,
+   `Coral()`, `Seaweed()`, `Road()`, `Bubble()`, `Flat(color, shininess, reflectivity)`,
+   `Glow(color, intensity)`. `Material::texture` must be a key registered in
+   `TextureManager::LoadAll` (`sand`, `rock`, `trench`, `pineapple`, `wood`,
+   `metal`, `tile`, `road`, `coral`, `glass`, `caustics`, `bubble`, `seaweed`,
+   `name_krusty_krab`, `name_chum_bucket`) or `TextureManager::Get` throws.
+   `alpha < 1` selects the sorted transparent pass, `twoSided` disables backface
+   culling (needed for awnings/thin planes), `receivesCaustics` and `emissive`
+   control underwater lighting response. To add a new texture, drop an 8-bit
+   RGBA PNG (stored-DEFLATE blocks work with or without ZLIB) in
+   `BikiniBottom/assets/textures/`, register it in `TextureManager.cpp` (pass
+   `repeat=false` for signs/nameplates), and extend `tools/generate_textures.py`
+   or `tools/generate_nameplates.py` so it can be regenerated. For a textured
+   nameplate/board, map board UVs `0..1` onto
+   `materials::Flat({1,1,1}, 12.0f, 0.0f)` with `receivesCaustics = false` and
+   a slight `emissive` like `{0.17f, 0.15f, 0.11f}` (see `BoardMaterial` in
+   `Zone2KrustyKrab.cpp`).
+
+4. Add local lights with `lights.AddPointLight({ {x, y, z}, color, range,
+   intensity, true })`; `LightSystem` starts with 6 base lights and Zone 2 adds
+   3, leaving 15 of `kMaxPointLights = 24`. `AddPointLight` throws at the cap.
+   The sun is cool `{0.72, 0.94, 1.00}` from `{0.32, 0.90, 0.28}`; use warm or
+   saturated point lights as zone accents. Fog is shallow turquoise
+   `{0.10, 0.52, 0.70}` to deep indigo `{0.015, 0.10, 0.24}` with depth.
+
+5. Register colliders with `collisions.Add(Collider{...})`: for world-space zone
+   meshes set `shape = ColliderShape::AABB`, `center`, `halfExtents`,
+   `radius = max(halfExtents.x, halfExtents.z)`, and a `tag` (see `AddCollider`
+   in `Zone2KrustyKrab.cpp`). Alternatively use `World::AddObject(mesh,
+   transparent, true)` for individually transformed objects, which derives an
+   AABB from `object->position` and `object->scale`. Player capsule radius is
+   `0.75`, height `2.0`; check the result with the `P` debug wireframe.
+
+6. **Register the zone in `World` and CMake**:
+   * Add `src/ZoneX.cpp` to `BB_SOURCES` and `include/bb/ZoneX.h` to
+     `BB_HEADERS` in `BikiniBottom/CMakeLists.txt`, then re-run the CMake
+     configure step so `compile_commands.json` (clangd) updates.
+   * In `BikiniBottom/include/bb/World.h`, `#include <bb/ZoneX.h>` and add a
+     member (e.g. `Zone1Residential zone1_;`).
+   * In `BikiniBottom/src/World.cpp`, initialize it in `World::World()`'s
+     initializer list passing `lights_, collisions_`, call `zoneX_.Update(dt)`
+     in `World::Update` if it animates, and append its objects to `opaque` in
+     `World::Render` (`for (const auto& object : zoneX_.Objects()) opaque.push_back(object.get());`).
+     Objects with `material.IsTransparent()` should go into the `transparent`
+     vector instead, so back-to-front sorting works.
+   * Update this README and delete the placeholder comments from the finished
+     header/source pair.
+
+### 5. Verification checklist
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+cmake --build BikiniBottom/build-mingw
+cd BikiniBottom\build-mingw
+.\BikiniBottom.exe
+```
+
+* `F1`–`F5` fast-travel to each zone; `1` Free Roam / `2` Orbit / `3` Driver's
+  Seat, `WASD` + `Space`/`Q`, `F` pointer lock, `Shift` sprint.
+* `P` collision wireframe, `L` lighting, `C` caustics, `B` skybox, `R` reset,
+  `H` help. Inspect from above and at eye level: nothing floating or hanging,
+  no geometry overlapping the asphalt/curbs/sand, no z-fighting, readable
+  silhouettes in the underwater fog, and all props/colliders grounded at `y = 0`.
+* Check `clangd --check` / build warnings are clean; `LightSystem::AddPointLight`
+  and `TextureManager::Get` throw loudly on invalid keys or light overflow.
 
 ---
 
