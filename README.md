@@ -26,10 +26,13 @@ cd BikiniBottom\build-mingw
 .\BikiniBottom.exe
 ```
 
-Zed: `.clangd` points at `BikiniBottom/build-mingw/compile_commands.json`, and
-`.zed/tasks.json` provides **Build BikiniBottom** / **Run BikiniBottom** tasks.
-If clangd reports missing MinGW system headers, make sure Zed's clangd has
-`C:\msys64\ucrt64\bin` on its `PATH` (configured in `lsp.clangd.binary.environment`).
+Zed: `.clangd` uses `BikiniBottom/build-mingw/compile_commands.json` when present
+and forces the MinGW `g++` driver so includes work even before the first configure.
+`.zed/settings.json` supplies `--query-driver=**/*g++*,**/*gcc*` and puts
+`C:\msys64\ucrt64\bin` on clangd's `PATH` (without it, `g++.exe` cannot load its
+DLLs and system includes break). Run **zed: restart language server** after
+changing these files. `.zed/tasks.json` provides **Build BikiniBottom** /
+**Run BikiniBottom** tasks.
 
 Controls: `1/2/3` camera modes, `WASD` + `Space`/`Q` move, `F` pointer lock,
 `F1`–`F5` sector fast travel, `B` cubemap skybox, `L` lighting,
@@ -676,9 +679,13 @@ next to the executable. Keep `C:\msys64\ucrt64\bin` on `PATH` when running so
 `glfw3.dll` is found.
 
 For Zed / clangd (or any clangd-based editor), the `.clangd` file in this
-directory points at `build-mingw/compile_commands.json` and supplies the include
-paths as a fallback. Zed's `lsp.clangd.binary.arguments` should include
-`--query-driver=**/*g++*,**/*gcc*` so clangd picks up the MinGW system headers.
+directory points at `BikiniBottom/build-mingw/compile_commands.json` and sets
+`CompileFlags.Compiler: C:/msys64/ucrt64/bin/g++.exe`, so clangd never falls back
+to the MSVC target and cannot pick up a stale GCC version's `-isystem` paths.
+`--query-driver=**/*g++*,**/*gcc*` (in `.zed/settings.json`) discovers the
+installed MinGW system headers dynamically, and `lsp.clangd.binary.environment.PATH`
+includes `C:\msys64\ucrt64\bin` so the driver can run. In another editor, pass the
+same `--query-driver` argument and add `C:\msys64\ucrt64\bin` to its clangd PATH.
 Re-run the `cmake -S ...` configure step if you change compiler flags or add files.
 
 ### With Visual Studio (MSVC)

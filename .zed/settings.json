@@ -1,0 +1,17 @@
+{
+  "lsp": {
+    "clangd": {
+      "binary": {
+        "arguments": [
+          "--query-driver=**/*g++*,**/*gcc*"
+        ],
+        "environment": {
+          "PATH": "C:\\msys64\\ucrt64\\bin;C:\\Windows\\system32;C:\\Windows"
+        }
+      },
+      "initialization_options": {
+        "fallbackFlags": ["-std=c++17"]
+      }
+    }
+  }
+}
