@@ -27,6 +27,7 @@ set(BB_SOURCES
     src/CameraRig.cpp
     src/InputManager.cpp
     src/Roads.cpp
+    src/DiverTree.cpp
     src/Zone1Residential.cpp
     src/Zone2KrustyKrab.cpp
     src/Zone3ReefPark.cpp
@@ -34,6 +35,13 @@ set(BB_SOURCES
     src/LaunchPad.cpp
     src/World.cpp
     src/Application.cpp
+    src/HouseBuilders.cpp
+    src/HousePineapple.cpp
+    src/HouseTiki.cpp
+    src/HouseRock.cpp
+    src/HouseStone.cpp
+    src/RockLine.cpp
+    src/ParkBuilders.cpp
 )
 
 set(BB_HEADERS
@@ -61,6 +69,7 @@ set(BB_HEADERS
     include/bb/LaunchPad.h
     include/bb/World.h
     include/bb/Application.h
+
 )
 
 add_executable(BikiniBottom ${BB_SOURCES} ${BB_HEADERS})

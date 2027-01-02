@@ -1,11 +1,26 @@
 #pragma once
 
-// PLACEHOLDER — Zone 3: Reef Park (northeast, east of the Main Road spur).
-// Declare the Zone3ReefPark class here (matching Zone2KrustyKrab.h) with an
-// Objects() accessor and optional Update() for animated rides.
-//
-// Requirements: an entrance sign and coral arches near the park path start
-// (~(72, -52)) spanning the curved path toward (130, -62), plus the Ferris
-// wheel, carousel and slides on the eastern side near the (130, -62) apron.
-// Keep everything grounded at y = 0 and clear of the 5.5-unit park path,
-// curbs and sand drifts.
+#include <bb/SceneObject.h>
+
+#include <memory>
+#include <vector>
+
+namespace bb
+{
+class CollisionWorld;
+class LightSystem;
+
+class Zone3ReefPark
+{
+public:
+    Zone3ReefPark(LightSystem& lights, CollisionWorld& collisions);
+
+    void Update(float dt);
+
+    const std::vector<std::unique_ptr<SceneObject>>& Objects() const { return objects_; }
+
+private:
+    std::vector<std::unique_ptr<SceneObject>> objects_;
+    float animTime_ = 0.0f;
+};
+} // namespace bb

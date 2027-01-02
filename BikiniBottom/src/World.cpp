@@ -5,7 +5,9 @@ namespace bb
 {
 World::World()
     : roads_(terrain_),
-      zone2_(lights_, collisions_)
+      zone1_(lights_, collisions_),
+      zone2_(lights_, collisions_),
+      zone3_(lights_, collisions_)
 {
     textures_.LoadAll();
 }
@@ -39,6 +41,8 @@ void World::AddObject(std::unique_ptr<SceneObject> object, bool transparent, boo
 void World::Update(float dt)
 {
     atmosphere_.Update(dt, glm::vec3(0.0f, 20.0f, 0.0f));
+    zone1_.Update(dt);
+    zone3_.Update(dt);
 }
 
 void World::Render(const CameraRig& cameraRig, float aspect, float time)
@@ -55,10 +59,12 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
         renderer_.DrawBackdrop(atmosphere_.Backdrop(), textures_);
     }
 
-    // Layout scene: flat seabed, connected road network and Zone 2 (Krusty
-    // Krab, Chum Bucket and vendor stalls).
+    // Layout scene: flat seabed, connected road network, Zone 1 (residential
+    // houses), Zone 2 (Krusty Krab, Chum Bucket and vendor stalls) and Zone 3
+    // (Reef Park).
     std::vector<const SceneObject*> opaque;
-    opaque.reserve(opaqueObjects_.size() + zone2_.Objects().size() + 3);
+    opaque.reserve(opaqueObjects_.size() + zone1_.Objects().size()
+                   + zone2_.Objects().size() + zone3_.Objects().size() + 4);
     for (const auto& object : opaqueObjects_)
     {
         opaque.push_back(object.get());
@@ -67,19 +73,58 @@ void World::Render(const CameraRig& cameraRig, float aspect, float time)
     opaque.push_back(&roads_.Pavement());
     opaque.push_back(&roads_.Markings());
     opaque.push_back(&roads_.SandEdges());
+    for (const auto& object : zone1_.Objects())
+    {
+        if (!object->material.IsTransparent())
+        {
+            opaque.push_back(object.get());
+        }
+    }
     for (const auto& object : zone2_.Objects())
     {
-        opaque.push_back(object.get());
+        if (!object->material.IsTransparent())
+        {
+            opaque.push_back(object.get());
+        }
+    }
+    for (const auto& object : zone3_.Objects())
+    {
+        if (!object->material.IsTransparent())
+        {
+            opaque.push_back(object.get());
+        }
     }
     renderer_.DrawObjects(opaque, textures_);
 
     // Every transparent object (including zone windows/doors/glass) is sorted and
     // drawn together so alpha blending order stays correct across the whole scene.
     std::vector<const SceneObject*> transparent;
-    transparent.reserve(transparentObjects_.size() + 2);
+    transparent.reserve(transparentObjects_.size() + zone1_.Objects().size()
+                        + zone2_.Objects().size() + zone3_.Objects().size() + 2);
     for (const auto& object : transparentObjects_)
     {
         transparent.push_back(object.get());
+    }
+    for (const auto& object : zone1_.Objects())
+    {
+        if (object->material.IsTransparent())
+        {
+            transparent.push_back(object.get());
+        }
+    }
+    for (const auto& object : zone2_.Objects())
+    {
+        if (object->material.IsTransparent())
+        {
+            transparent.push_back(object.get());
+        }
+    }
+    for (const auto& object : zone3_.Objects())
+    {
+        if (object->material.IsTransparent())
+        {
+            transparent.push_back(object.get());
+        }
     }
     transparent.push_back(&atmosphere_.Bubbles());
     renderer_.DrawTransparent(transparent, cameraPosition, textures_);

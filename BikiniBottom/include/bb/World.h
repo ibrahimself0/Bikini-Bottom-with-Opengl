@@ -8,7 +8,9 @@
 #include <bb/Terrain.h>
 #include <bb/TextureManager.h>
 #include <bb/WaterAtmosphere.h>
+#include <bb/Zone1Residential.h>
 #include <bb/Zone2KrustyKrab.h>
+#include <bb/Zone3ReefPark.h>
 
 #include <memory>
 #include <vector>
@@ -18,8 +20,7 @@ namespace bb
 class CameraRig;
 
 // Owns every static/animated object in the foundation world and coordinates
-// per-frame updates and rendering. Zone 2 is built here; the remaining zones
-// have placeholder files ready to be filled in and registered the same way.
+// per-frame updates and rendering.
 class World
 {
 public:
@@ -47,7 +48,9 @@ private:
     LightSystem lights_;
     CollisionWorld collisions_;
     Roads roads_;
+    Zone1Residential zone1_;
     Zone2KrustyKrab zone2_;
+    Zone3ReefPark zone3_;
     Renderer renderer_;
 
     std::vector<std::unique_ptr<SceneObject>> opaqueObjects_;

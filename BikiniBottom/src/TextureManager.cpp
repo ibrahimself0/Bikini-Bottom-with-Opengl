@@ -23,6 +23,7 @@ void TextureManager::LoadAll(const std::string& directory)
     }
     // Bubble sprites and restaurant nameplates clamp to the edge so they do not tile.
     textures_["bubble"] = std::make_unique<Texture>(directory + "/bubble.png", false, true);
+    textures_["spongbob"] = std::make_unique<Texture>(directory + "/spongbob.png", false, true);
     static const char* kNameplates[] = {
         "name_krusty_krab", "name_chum_bucket"
     };

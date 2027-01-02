@@ -42,6 +42,7 @@ struct RoadStyle
     bool dashed = false;
     bool borders = true;
     bool sand = true;
+    bool aboveParkGrass = false;
 };
 
 struct Corridor
@@ -291,6 +292,7 @@ void AppendDashes(geometry::MeshData& markings, const Terrain& terrain,
     constexpr float kCycle = 7.0f;
     constexpr float kDash  = 2.8f;
     constexpr float kWidth = 0.26f;
+    const float yLift = corridor.style.aboveParkGrass ? 0.16f : 0.0f;
 
     float traveled = 0.0f;
     for (std::size_t i = 0; i + 1 < corridor.path.size(); ++i)
@@ -318,7 +320,7 @@ void AppendDashes(geometry::MeshData& markings, const Terrain& terrain,
                                  start - right * (kWidth * 0.5f), start + right * (kWidth * 0.5f),
                                  end + right * (kWidth * 0.5f), end - right * (kWidth * 0.5f),
                                  terrain.HeightAt((start.x + end.x) * 0.5f,
-                                                  (start.y + end.y) * 0.5f) + kMarkingY,
+                                                  (start.y + end.y) * 0.5f) + kMarkingY + yLift,
                                  kWhite);
             }
         }
@@ -330,6 +332,7 @@ void AppendRoadBorders(geometry::MeshData& markings, const Terrain& terrain,
                        const RoadNetwork& network, const Corridor& corridor)
 {
     const float hw = corridor.halfWidth;
+    const float yLift = corridor.style.aboveParkGrass ? 0.16f : 0.0f;
     for (int side = -1; side <= 1; side += 2)
     {
         for (std::size_t i = 0; i + 1 < corridor.path.size(); ++i)
@@ -350,7 +353,7 @@ void AppendRoadBorders(geometry::MeshData& markings, const Terrain& terrain,
                 continue;
             }
             const float s = static_cast<float>(side);
-            const float y = terrain.HeightAt(mid.x, mid.y) + kBorderY;
+            const float y = terrain.HeightAt(mid.x, mid.y) + kBorderY + yLift;
             AppendBorderStrip(markings, p0, p1, right, s * (hw - 0.02f), kDarkWidth, kDark, y);
             AppendBorderStrip(markings, p0, p1, right, s * (hw + 0.08f + kCurbWidth * 0.5f),
                               kCurbWidth, kCurb, y);
@@ -497,9 +500,10 @@ Roads::Roads(const Terrain& terrain)
     const glm::vec2 harborPlaza{ 78.0f, 78.0f };
     const glm::vec2 harborJunction{ 105.0f, 122.0f };
 
-    const RoadStyle mainStyle{ true, true, true };
-    const RoadStyle localStyle{ false, true, true };
-    const RoadStyle pierStyle{ false, true, false };
+    const RoadStyle mainStyle{ true, true, true, false };
+    const RoadStyle localStyle{ false, true, true, false };
+    const RoadStyle pierStyle{ false, true, false, false };
+    const RoadStyle parkEntryStyle{ false, true, false, true };
 
     // 1. Main Road: diagonal SW -> NE through the central plaza, running from
     //    the Zone 2 side street to the Zone 3 park entrance.
@@ -513,23 +517,108 @@ Roads::Roads(const Terrain& terrain)
     network.AddCorridor(LinePath({ 0.0f, 0.0f }, harborPlaza), 10.0f, mainStyle);
     network.AddApron(harborPlaza, 13.0f);
 
-    // 4. Zone 1 Residential: five turnoffs on the north side of the main road,
-    //    ordered west -> east (Rock, Pineapple, Tiki, Conch Shell, Teapot).
-    const float turnoffS[] = { -85.0f, -60.0f, -35.0f, -10.0f, 15.0f };
-    for (float s : turnoffS)
+    // 4. Zone 1 Residential: two forks off Main Road -> two roundabouts linked
+    //    by a road, 4 short spurs per circle, and small access roads from each
+    //    of the three courtyard houses straight to Main Road.
+    struct CircleSpec
     {
-        const glm::vec2 mouth = PointOnMain(s);
-        const glm::vec2 end = mouth + north * 26.0f;
-        network.AddCorridor(LinePath(mouth, end), 5.0f, localStyle);
-        network.AddApron(end, 2.5f);
+        float s;
+        float forkDepth;
+        float forkWidth;
+        float circleRadius;
+        float spurLength;
+        float spurWidth;
+        float apronRadius;
+        float angleOffsetRad;
+    };
+
+    const CircleSpec circles[] = {
+        { -92.0f, 34.0f, 7.5f,  9.2f, 14.0f, 5.0f, 3.0f, -0.24f },
+        { -12.0f, 36.0f, 8.0f, 10.5f, 17.0f, 5.5f, 3.5f,  0.12f },
+    };
+
+    std::vector<glm::vec2> circleCenters;
+    std::vector<glm::vec2> zone1Crosswalks;
+    circleCenters.reserve(std::size(circles));
+    zone1Crosswalks.reserve(std::size(circles));
+
+    const float northYaw = std::atan2(north.y, north.x);
+
+    for (const CircleSpec& c : circles)
+    {
+        const glm::vec2 mouth = PointOnMain(c.s);
+        const glm::vec2 center = mouth + north * c.forkDepth;
+
+        network.AddCorridor(LinePath(mouth, center), c.forkWidth, localStyle);
+        network.AddApron(center, c.circleRadius);
+
+        // Four short radial spurs around each circle for individual houses.
+        const float spurAngles[4] = {
+            northYaw + c.angleOffsetRad - 1.15f,
+            northYaw + c.angleOffsetRad - 0.38f,
+            northYaw + c.angleOffsetRad + 0.38f,
+            northYaw + c.angleOffsetRad + 1.15f,
+        };
+
+        for (float ang : spurAngles)
+        {
+            const glm::vec2 dir{ std::cos(ang), std::sin(ang) };
+            const glm::vec2 start = center + dir * (c.circleRadius - 1.2f);
+            const glm::vec2 end = center + dir * (c.circleRadius + c.spurLength);
+            network.AddCorridor(LinePath(start, end), c.spurWidth, localStyle);
+            network.AddApron(end, c.apronRadius);
+        }
+
+        circleCenters.push_back(center);
+        zone1Crosswalks.push_back(mouth);
+    }
+
+    // Connect the two circles via a residential road.
+    for (std::size_t i = 0; i + 1 < circleCenters.size(); ++i)
+    {
+        network.AddCorridor(LinePath(circleCenters[i], circleCenters[i + 1]), 7.0f, localStyle);
+    }
+
+    // Small roads from each of the three main houses' doors straight to Main Road.
+    const glm::vec2 leftMouth = PointOnMain(circles[0].s);
+    const glm::vec2 rightMouth = PointOnMain(circles[1].s);
+    constexpr float mainScale = 0.62f;
+
+    struct HouseRoadSpec
+    {
+        float frac;
+        float depth;
+        float doorDist;
+    };
+
+    const HouseRoadSpec houseRoads[3] = {
+        { 0.21f, 17.5f, 7.8f * mainScale }, // Pineapple
+        { 0.50f, 18.0f, 6.9f * mainScale }, // Tiki
+        { 0.79f, 17.5f, 9.0f * mainScale }, // Rock
+    };
+
+    const RoadStyle doorRoadStyle{ false, false, true, false };
+    for (const HouseRoadSpec& h : houseRoads)
+    {
+        const glm::vec2 roadTap = math::Lerp(leftMouth, rightMouth, h.frac);
+        const glm::vec2 houseAnchor = roadTap + north * h.depth;
+        const glm::vec2 doorXZ = houseAnchor - north * h.doorDist;
+        network.AddCorridor(LinePath(roadTap, doorXZ), 2.2f, doorRoadStyle);
     }
 
     // 5. Zone 2: side street between the Krusty Krab and the Chum Bucket.
     network.AddCorridor(LinePath(swJunction, { swJunction.x, 122.0f }), 7.0f, mainStyle);
 
-    // Krusty Krab plaza approach and turnaround.
-    network.AddCorridor(LinePath(PointOnMain(-48.0f), { -52.0f, 68.0f }), 7.0f, localStyle);
-    network.AddApron({ -52.0f, 68.0f }, 12.0f);
+// Park entrance road from Main Road into the playground edge, branching
+    // cleanly away from the crosswalk and walking above the grass pad.
+   const glm::vec2 parkEntryStart = PointOnMain(-80.0f);
+    const glm::vec2 parkEntryMid   = PointOnMain(-80.0f);
+    const glm::vec2 parkEntryEnd{-28.0f, 60.0f};
+    network.AddCorridor(CurvePath({
+        parkEntryStart,
+        parkEntryMid,
+        parkEntryEnd
+    }), 7.5f, parkEntryStyle);
 
     // 6. Southern edge road / boardwalk past the vendor stalls into the harbor,
     //    and the connector up to the harbor plaza.
@@ -560,6 +649,7 @@ Roads::Roads(const Terrain& terrain)
     // intersections merge with no seams or z-fighting.
     for (const Corridor& c : network.Corridors())
     {
+        const float yLift = c.style.aboveParkGrass ? 0.22f : 0.0f;
         for (std::size_t i = 0; i + 1 < c.path.size(); ++i)
         {
             const glm::vec2 p0 = c.path[i];
@@ -575,7 +665,7 @@ Roads::Roads(const Terrain& terrain)
                              p0 - right * c.halfWidth, p0 + right * c.halfWidth,
                              p1 + right * c.halfWidth, p1 - right * c.halfWidth,
                              terrain.HeightAt((p0.x + p1.x) * 0.5f,
-                                              (p0.y + p1.y) * 0.5f) + kPavementY,
+                                              (p0.y + p1.y) * 0.5f) + kPavementY + yLift,
                              kAsphalt, kUvTile);
         }
     }
@@ -613,9 +703,9 @@ Roads::Roads(const Terrain& terrain)
     }
 
     // Pass 4: solid white zebra crosswalks.
-    for (float s : turnoffS)
+    for (const glm::vec2& mouth : zone1Crosswalks)
     {
-        AppendCrosswalk(markings, terrain, PointOnMain(s), kMainDir, 12.0f);
+        AppendCrosswalk(markings, terrain, mouth, kMainDir, 12.0f);
     }
     AppendCrosswalk(markings, terrain, { swJunction.x, 98.0f }, glm::vec2(0.0f, 1.0f), 7.0f);
     AppendCrosswalk(markings, terrain, { 88.0f, 122.0f }, glm::vec2(1.0f, 0.0f), 7.0f);
